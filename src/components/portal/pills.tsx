@@ -58,6 +58,7 @@ const CATEGORY_TINT: Record<CategorySlug, string> = {
   it: "bg-[#ecf8f3] text-[#1d7a55]",
   ai: "bg-[#f2efff] text-[#5a3ec8]",
   marketing: "bg-[#fff8e1] text-[#8a6100]",
+  security: "bg-[#fdeeee] text-[#a33a3a]",
   research: "bg-[#eaf6fb] text-[#1f6a8a]",
   other: "bg-neutral-bg text-neutral-ink",
 };

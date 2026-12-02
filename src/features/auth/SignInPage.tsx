@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
-import { ArrowRight, ShieldCheck } from "lucide-react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { ArrowRight, Check, ShieldCheck } from "lucide-react";
 import { useSession } from "@/providers/SessionProvider";
 import { env } from "@/lib/env";
 import { supabase } from "@/lib/supabase";
@@ -186,133 +186,289 @@ export default function SignInPage() {
     }
   };
 
+  const steps = [
+    { key: "email", label: "Email" },
+    { key: "code", label: "Code" },
+    { key: "mfa", label: "Authenticator" },
+  ] as const;
+  const stepIndex = steps.findIndex((s) => s.key === step);
+
   return (
-    <div className={cn("grid min-h-dvh grid-cols-1 bg-canvas lg:grid-cols-2", env.demoInProduction && "pt-8")}>
-      <aside className="relative hidden flex-col justify-between overflow-hidden bg-ink p-12 text-white lg:flex">
-        <div aria-hidden="true" className="pointer-events-none absolute -right-40 -top-40 h-[520px] w-[520px] rounded-full bg-[radial-gradient(circle,rgba(238,107,80,0.4),transparent_65%)]" />
-        <div className="relative text-[18px] font-extrabold tracking-[-0.02em]">
-          AssignX<span className="text-primary">.</span> <span className="font-medium text-white/60">Supervisor portal</span>
-        </div>
-        <div className="relative max-w-md">
-          <h1 className="text-[34px] font-extrabold leading-[1.12] tracking-[-0.035em]">Quote, staff, check and deliver. All in one place.</h1>
-          <p className="mt-4 text-[15px] text-white/70">For AssignX staff only.</p>
-          <ul className="mt-8 space-y-3">
-            {(Object.keys(SEGMENTS) as Segment[]).map((s) => (
-              <li key={s} className="flex items-start gap-3">
-                <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", SEGMENT_DOT[s])} aria-hidden="true" />
-                <span>
-                  <span className="block text-[14px] font-bold">{SEGMENTS[s].long}</span>
-                  <span className="block text-[13px] text-white/60">{SEGMENTS[s].blurb}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <p className="relative text-[12px] text-white/50">Sign-in needs an email code and your authenticator app.</p>
-      </aside>
-
-      <main className="flex items-center justify-center px-5 py-10 sm:p-12">
-        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }} className="w-full max-w-[400px]">
-          <div className="mb-8 text-[18px] font-extrabold tracking-[-0.02em] lg:hidden">
-            AssignX<span className="text-primary">.</span> <span className="font-medium text-ink-3">Supervisor portal</span>
+    <div
+      className={cn(
+        "flex min-h-dvh items-center justify-center bg-canvas p-3 sm:p-6 lg:p-10",
+        "bg-[radial-gradient(900px_520px_at_0%_0%,var(--color-primary-light),transparent_70%),radial-gradient(800px_520px_at_100%_100%,var(--color-client-light),transparent_70%)]",
+        env.demoInProduction && "pt-12",
+      )}
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
+        className="grid w-full max-w-[1120px] grid-cols-1 gap-3 rounded-[28px] bg-surface p-3 shadow-soft-lg ring-1 ring-line-card lg:min-h-[640px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]"
+      >
+        {/* Form side */}
+        <section className="flex flex-col px-4 py-6 sm:px-10 sm:py-9">
+          <div className="text-[17px] font-extrabold tracking-[-0.02em] text-ink">
+            AssignX<span className="text-primary">.</span>
+            <span className="ml-2 align-middle text-[12px] font-semibold tracking-normal text-ink-3">Staff portal</span>
           </div>
-          <h2 className="text-[22px] font-extrabold tracking-[-0.025em]">Sign in</h2>
-          <p className="mt-1 text-sm text-ink-muted">
-            {step === "email" ? "Use your AssignX work email." : step === "code" ? `We sent a code to ${email}.` : enrollSetup ? "Scan the QR code in your authenticator app." : "Open your authenticator app."}
-          </p>
 
-          {step === "email" ? (
-            <form onSubmit={submitEmail} className="mt-6 space-y-4" noValidate>
-              <Field label="Work email" error={error}>
-                {({ id, describedBy, invalid }) => (
-                  <Input id={id} type="email" autoComplete="email" placeholder="name@assignx.in" value={email} onChange={(e) => setEmail(e.target.value)} aria-describedby={describedBy} aria-invalid={invalid} autoFocus />
-                )}
-              </Field>
-              <Button type="submit" variant="dark" size="lg" className="w-full" loading={busy}>
-                Continue <ArrowRight />
-              </Button>
-            </form>
-          ) : step === "code" ? (
-            <form onSubmit={submitCode} className="mt-6 space-y-4" noValidate>
-              <Field label="Email code" hint={env.demoMode ? "Demo: any 6 digits work." : undefined} error={error}>
-                {({ id, describedBy, invalid }) => (
-                  <Input id={id} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} aria-describedby={describedBy} aria-invalid={invalid} autoFocus className="font-mono tracking-[0.4em]" />
-                )}
-              </Field>
-              <Button type="submit" variant="dark" size="lg" className="w-full" loading={busy}>
-                Continue
-              </Button>
-              <button type="button" onClick={() => setStep("email")} className="w-full text-center text-xs font-semibold text-ink-muted hover:text-ink">
-                Use a different email
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={submitTotp} className="mt-6 space-y-4" noValidate>
-              {enrollSetup ? (
-                <div className="rounded-xl border border-line-card bg-surface p-4 text-center">
-                  <div className="mb-2 flex items-center justify-center gap-1.5 text-xs font-bold text-ink-2">
-                    <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
-                    Pair authenticator app
-                  </div>
-                  {enrollSetup.qrCode ? (
-                    <img src={enrollSetup.qrCode} alt="Authenticator QR code" className="mx-auto h-40 w-40 rounded-lg border border-line-subtle bg-white p-2" />
-                  ) : null}
-                  {enrollSetup.secret ? (
-                    <p className="mt-2 break-all font-mono text-[11px] text-ink-3">Setup key: {enrollSetup.secret}</p>
-                  ) : null}
-                </div>
-              ) : null}
-              <Field label="Authenticator code" hint={env.demoMode ? "Demo: any 6 digits work." : undefined} error={error}>
-                {({ id, describedBy, invalid }) => (
-                  <Input id={id} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={totp} onChange={(e) => setTotp(e.target.value.replace(/\D/g, ""))} aria-describedby={describedBy} aria-invalid={invalid} autoFocus className="font-mono tracking-[0.4em]" />
-                )}
-              </Field>
-              <Button type="submit" variant="dark" size="lg" className="w-full" loading={busy}>
-                Sign in
-              </Button>
-              {!env.demoMode ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    signOut();
-                    setStep("email");
-                    setCode("");
-                    setTotp("");
-                    setEnrollSetup(null);
-                    setError(null);
-                  }}
-                  className="w-full text-center text-xs font-semibold text-ink-muted hover:text-ink"
+          <div className="mx-auto my-auto w-full max-w-[380px] py-8">
+            <h1 className="text-[30px] font-extrabold leading-tight tracking-[-0.035em] text-ink">Welcome back</h1>
+            <p className="mt-1.5 text-[14px] text-ink-muted">
+              {step === "email"
+                ? "Sign in with your AssignX work email."
+                : step === "code"
+                  ? `Enter the code we sent to ${email || "your email"}.`
+                  : enrollSetup
+                    ? "Scan the QR code with your authenticator app."
+                    : "Enter the code from your authenticator app."}
+            </p>
+
+            <ol className="mt-6 grid grid-cols-3 gap-1 rounded-full bg-subtle p-1 text-[12.5px] font-semibold" aria-label="Sign-in steps">
+              {steps.map((s, i) => (
+                <li
+                  key={s.key}
+                  aria-current={i === stepIndex ? "step" : undefined}
+                  className={cn(
+                    "flex items-center justify-center gap-1.5 rounded-full py-1.5 transition-colors",
+                    i === stepIndex ? "bg-surface text-ink shadow-soft-sm" : i < stepIndex ? "text-success-ink" : "text-ink-3",
+                  )}
                 >
-                  Use another account
-                </button>
-              ) : null}
-            </form>
-          )}
+                  {i < stepIndex ? <Check className="h-3.5 w-3.5" aria-hidden="true" /> : null}
+                  {s.label}
+                </li>
+              ))}
+            </ol>
 
-          {env.demoMode ? (
-            <div className="mt-8">
-              <div className="flex items-center gap-3 text-[11px] font-bold uppercase tracking-[0.08em] text-ink-3">
-                <span className="h-px flex-1 bg-line-card" />
-                Demo: sign in as
-                <span className="h-px flex-1 bg-line-card" />
-              </div>
-              <div className="mt-3 space-y-2">
-                {(["supervisor", "qqd", "support"] as Segment[]).map((s) => (
+            {step === "email" ? (
+              <form onSubmit={submitEmail} className="mt-6 space-y-4" noValidate>
+                <Field label="Work email" error={error}>
+                  {({ id, describedBy, invalid }) => (
+                    <Input id={id} type="email" autoComplete="email" placeholder="name@assignx.in" value={email} onChange={(e) => setEmail(e.target.value)} aria-describedby={describedBy} aria-invalid={invalid} autoFocus className="h-11" />
+                  )}
+                </Field>
+                <Button type="submit" variant="dark" size="lg" className="h-11 w-full" loading={busy}>
+                  Continue <ArrowRight />
+                </Button>
+              </form>
+            ) : step === "code" ? (
+              <form onSubmit={submitCode} className="mt-6 space-y-4" noValidate>
+                <Field label="Email code" hint={env.demoMode ? "Demo: any 6 digits work." : "It expires in 10 minutes."} error={error}>
+                  {({ id, describedBy, invalid }) => (
+                    <Input id={id} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} aria-describedby={describedBy} aria-invalid={invalid} autoFocus className="h-11 text-center font-mono text-[18px] tracking-[0.5em]" />
+                  )}
+                </Field>
+                <Button type="submit" variant="dark" size="lg" className="h-11 w-full" loading={busy}>
+                  Continue
+                </Button>
+                <button type="button" onClick={() => setStep("email")} className="w-full text-center text-[12.5px] font-semibold text-ink-muted hover:text-ink">
+                  Use a different email
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={submitTotp} className="mt-6 space-y-4" noValidate>
+                {enrollSetup ? (
+                  <div className="flex items-center gap-4 rounded-2xl border border-line-card bg-surface-2 p-3">
+                    {enrollSetup.qrCode ? <img src={enrollSetup.qrCode} alt="Authenticator QR code" className="h-28 w-28 shrink-0 rounded-xl bg-white p-1.5" /> : null}
+                    <div className="min-w-0 text-[12.5px] text-ink-muted">
+                      <div className="mb-1 font-bold text-ink-2">Pair your app once</div>
+                      Scan this with Google Authenticator, 1Password or Authy.
+                      {enrollSetup.secret ? <p className="mt-1.5 break-all font-mono text-[11px] text-ink-3">Key: {enrollSetup.secret}</p> : null}
+                    </div>
+                  </div>
+                ) : null}
+                <Field label="Authenticator code" hint={env.demoMode ? "Demo: any 6 digits work." : undefined} error={error}>
+                  {({ id, describedBy, invalid }) => (
+                    <Input id={id} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={totp} onChange={(e) => setTotp(e.target.value.replace(/\D/g, ""))} aria-describedby={describedBy} aria-invalid={invalid} autoFocus className="h-11 text-center font-mono text-[18px] tracking-[0.5em]" />
+                  )}
+                </Field>
+                <Button type="submit" variant="dark" size="lg" className="h-11 w-full" loading={busy}>
+                  Sign in
+                </Button>
+                {!env.demoMode ? (
                   <button
-                    key={s}
-                    onClick={() => enter(s)}
-                    className="group flex w-full items-center gap-3 rounded-xl border border-line-card bg-surface px-4 py-3 text-left shadow-soft-sm transition-[border-color,box-shadow,transform] hover:-translate-y-px hover:border-line hover:shadow-soft-md"
+                    type="button"
+                    onClick={() => {
+                      signOut();
+                      setStep("email");
+                      setCode("");
+                      setTotp("");
+                      setEnrollSetup(null);
+                      setError(null);
+                    }}
+                    className="w-full text-center text-[12.5px] font-semibold text-ink-muted hover:text-ink"
                   >
-                    <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", SEGMENT_DOT[s])} aria-hidden="true" />
-                    <span className="min-w-0 flex-1 text-sm font-bold">{SEGMENTS[s].long}</span>
-                    <ArrowRight className="h-4 w-4 text-ink-3 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
+                    Use another account
                   </button>
-                ))}
+                ) : null}
+              </form>
+            )}
+
+            {env.demoMode ? (
+              <div className="mt-7 rounded-2xl border border-dashed border-line-card p-3">
+                <div className="mb-2 text-[11.5px] font-semibold text-ink-3">Demo: skip sign-in as</div>
+                <div className="flex flex-wrap gap-2">
+                  {(["supervisor", "qqd", "support"] as Segment[]).map((s) => (
+                    <button
+                      key={s}
+                      onClick={() => enter(s)}
+                      className="inline-flex items-center gap-2 rounded-full border border-line-card bg-surface px-3 py-1.5 text-[12.5px] font-semibold text-ink-2 transition-colors hover:border-line hover:text-ink"
+                    >
+                      <span className={cn("h-2 w-2 rounded-full", SEGMENT_DOT[s])} aria-hidden="true" />
+                      {s === "qqd" ? "QQD" : SEGMENTS[s].label}
+                    </button>
+                  ))}
+                </div>
               </div>
-            </div>
-          ) : null}
+            ) : null}
+          </div>
+
+          <p className="flex items-center gap-1.5 text-[12px] text-ink-3">
+            <ShieldCheck className="h-3.5 w-3.5" aria-hidden="true" />
+            Staff only. Every action is logged. Trouble signing in? Ask your QQD lead.
+          </p>
+        </section>
+
+        {/* Showcase side */}
+        <Showcase />
+      </motion.div>
+    </div>
+  );
+}
+
+/* Showcase ------------------------------------------------------------ */
+
+const SLIDES = [
+  { role: "QQD", title: "Quote new work in minutes", body: "See the brief, check the price guide, send one clear price." },
+  { role: "Supervisor", title: "Pick the right doer", body: "Offer the work, set up the workspace, check it before it ships." },
+  { role: "Support", title: "Sort problems quickly", body: "Every chat and file in one place, with refunds handled by QQD." },
+] as const;
+
+function Showcase() {
+  const reduce = useReducedMotion();
+  const [i, setI] = useState(0);
+  const [paused, setPaused] = useState(false);
+
+  useEffect(() => {
+    if (reduce || paused) return;
+    const t = setInterval(() => setI((x) => (x + 1) % SLIDES.length), 5500);
+    return () => clearInterval(t);
+  }, [reduce, paused]);
+
+  const slide = SLIDES[i]!;
+  return (
+    <aside
+      className="relative hidden flex-col overflow-hidden rounded-[22px] bg-[linear-gradient(160deg,#fff4ef_0%,#ffe2d8_55%,#fbcfbf_100%)] px-10 pb-0 pt-12 text-center lg:flex dark:bg-[linear-gradient(160deg,#2a1712_0%,#3a1b12_60%,#4a2014_100%)]"
+      onMouseEnter={() => setPaused(true)}
+      onMouseLeave={() => setPaused(false)}
+      aria-label="What the portal does"
+    >
+      <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-full bg-[radial-gradient(500px_260px_at_50%_0%,rgba(255,255,255,0.7),transparent)] dark:bg-[radial-gradient(500px_260px_at_50%_0%,rgba(255,255,255,0.06),transparent)]" />
+      <AnimatePresence mode="wait">
+        <motion.div key={slide.role} initial={reduce ? false : { opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={reduce ? undefined : { opacity: 0, y: -8 }} transition={{ duration: 0.35 }} className="relative">
+          <span className="inline-flex items-center rounded-full bg-white/70 px-3 py-1 text-[11.5px] font-bold text-primary-ink ring-1 ring-primary/15 dark:bg-white/10">For {slide.role}</span>
+          <h2 className="mt-4 text-[28px] font-extrabold leading-tight tracking-[-0.03em] text-ink">{slide.title}</h2>
+          <p className="mx-auto mt-2 max-w-sm text-[14px] text-ink-2">{slide.body}</p>
         </motion.div>
-      </main>
+      </AnimatePresence>
+
+      <div className="relative mt-5 flex justify-center gap-1.5" role="tablist" aria-label="Slides">
+        {SLIDES.map((s, n) => (
+          <button
+            key={s.role}
+            role="tab"
+            aria-selected={n === i}
+            aria-label={`Show ${s.role}`}
+            onClick={() => setI(n)}
+            className={cn("h-1.5 rounded-full transition-all", n === i ? "w-6 bg-primary" : "w-2 bg-primary/30 hover:bg-primary/50")}
+          />
+        ))}
+      </div>
+
+      <div className="relative mt-auto h-[300px]">
+        <AnimatePresence mode="wait">
+          <motion.div key={slide.role} initial={reduce ? false : { opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={reduce ? undefined : { opacity: 0, y: 24 }} transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }} className="absolute inset-x-0 bottom-0">
+            {i === 0 ? <QuoteMock /> : i === 1 ? <DoerMock /> : <TicketMock />}
+          </motion.div>
+        </AnimatePresence>
+      </div>
+    </aside>
+  );
+}
+
+const mockCard = "rounded-2xl bg-surface p-4 text-left shadow-[0_18px_40px_-18px_rgba(120,40,20,0.45)] ring-1 ring-black/5";
+
+function QuoteMock() {
+  return (
+    <div className="mx-auto w-[86%]">
+      <div className={cn(mockCard, "relative z-10")}>
+        <div className="flex items-center gap-2 text-[11px]">
+          <span className="font-mono font-medium text-ink-3">AX-001284</span>
+          <span className="rounded-md bg-[#fdf0f7] px-1.5 py-0.5 font-semibold text-[#a3306f]">Design</span>
+          <span className="ml-auto rounded-md bg-warning-bg px-1.5 py-0.5 font-semibold text-warning-ink">12m left</span>
+        </div>
+        <div className="mt-2 text-[14px] font-bold text-ink">Logo and brand kit for a coffee roaster</div>
+        <div className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
+          <div className="rounded-lg bg-surface-2 p-2"><div className="text-ink-3">Quote</div><div className="font-bold text-ink">₹24,000</div></div>
+          <div className="rounded-lg bg-surface-2 p-2"><div className="text-ink-3">Delivery</div><div className="font-bold text-ink">3 days</div></div>
+          <div className="rounded-lg bg-surface-2 p-2"><div className="text-ink-3">Doers get</div><div className="font-bold text-success-ink">₹7,920</div></div>
+        </div>
+      </div>
+      <div className={cn(mockCard, "-mt-2 mx-6 rounded-b-none pb-6")}>
+        <div className="flex items-center justify-between text-[12px]">
+          <span className="font-semibold text-ink-2">Typical for brand kits</span>
+          <span className="font-mono text-ink-3">₹14,000 to ₹40,000</span>
+        </div>
+        <div className="mt-2 h-1.5 rounded-full bg-subtle"><div className="h-full w-[58%] rounded-full bg-primary" /></div>
+      </div>
+    </div>
+  );
+}
+
+function DoerMock() {
+  return (
+    <div className="mx-auto w-[86%]">
+      <div className={cn(mockCard, "relative z-10")}>
+        <div className="flex items-center gap-3">
+          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-doer-light font-mono text-[11px] font-bold text-doer-ink">L3</span>
+          <div className="min-w-0 flex-1">
+            <div className="font-mono text-[12.5px] font-bold text-ink">R-1003</div>
+            <div className="text-[11.5px] text-ink-3">UI and UX design · 38 done</div>
+          </div>
+          <span className="rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-ink">Accepted</span>
+        </div>
+        <div className="mt-3 flex items-center justify-between text-[11.5px]">
+          <span className="text-ink-3">Client sees</span>
+          <span className="font-semibold text-ink-2">Design Expert</span>
+        </div>
+      </div>
+      <div className={cn(mockCard, "-mt-2 mx-6 rounded-b-none pb-6")}>
+        <div className="flex items-center justify-between text-[12px]">
+          <span className="font-semibold text-ink-2">Landing page UI</span>
+          <span className="font-bold text-ink">60%</span>
+        </div>
+        <div className="mt-2 h-1.5 rounded-full bg-subtle"><div className="h-full w-[60%] rounded-full bg-doer" /></div>
+      </div>
+    </div>
+  );
+}
+
+function TicketMock() {
+  return (
+    <div className="mx-auto w-[86%]">
+      <div className={cn(mockCard, "relative z-10")}>
+        <div className="flex items-center gap-2 text-[11px]">
+          <span className="font-mono font-medium text-ink-3">SUP-000412</span>
+          <span className="ml-auto rounded-full bg-warning-bg px-2 py-0.5 font-semibold text-warning-ink">High</span>
+        </div>
+        <div className="mt-2 text-[14px] font-bold text-ink">Posters use the wrong brand colour</div>
+        <div className="mt-3 rounded-xl rounded-bl-sm bg-surface-2 px-3 py-2 text-[12px] text-ink-2">The purple isn't our colour. I haven't approved yet.</div>
+      </div>
+      <div className={cn(mockCard, "-mt-2 mx-6 rounded-b-none pb-6")}>
+        <div className="ml-auto w-fit rounded-xl rounded-br-sm bg-ink px-3 py-2 text-[12px] text-inverse">Thanks. The fix is on its way today.</div>
+      </div>
     </div>
   );
 }

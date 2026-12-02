@@ -43,7 +43,7 @@ import {
   DOER_CONCURRENCY_CAP,
   FREE_REVISIONS,
   MAX_FLAGS,
-  LEVEL_CUT,
+  QUOTE_CURRENCY,
   MESSAGE_MAX,
   OPEN_POOL_AFTER_FAILED_OFFERS,
   QC_CHECKLISTS,
@@ -56,7 +56,7 @@ import { HOUR } from "@/lib/datetime";
 import { portalError } from "@/lib/user-error";
 import { cleanText } from "@/lib/input-safety";
 import { checkWorkspaceUrl } from "@/lib/safe-url";
-import { effectivePayout, isWorkingDoer, projectMargin, reserveFor } from "@/lib/margin";
+import { doerPoolLeft, effectivePayout, isWorkingDoer, projectMargin, reserveFor, revenueSplit } from "@/lib/margin";
 
 /* ------------------------------------------------------------------ */
 /* State                                                               */
@@ -396,7 +396,6 @@ export interface QuoteInput {
   currency: Currency;
   delivery_duration_hours: number;
   note: string;
-  expected_doer_cost_inr: Minor;
 }
 
 /** Expiry is deadline minus duration; no deadline means no expiry (PRD 6.8). */
@@ -411,7 +410,7 @@ export function sendQuote(projectId: string, input: QuoteInput, actorId: string)
   const updating = p.status === "awaiting_payment";
   if (p.status !== "awaiting_quote" && !updating) throw portalError("This project can't be quoted now.");
   if (input.amount <= 0) throw portalError("Enter a quote amount above zero.");
-  if (input.currency !== p.client.currency) throw portalError(`Quotes for this client are in ${p.client.currency}.`);
+  if (input.currency !== QUOTE_CURRENCY) throw portalError("Quotes are in INR for now.");
   if (input.delivery_duration_hours <= 0) throw portalError("Enter a delivery duration.");
   if (input.note.length > QUOTE_NOTE_MAX) throw portalError(`Keep the coordinator note under ${QUOTE_NOTE_MAX} characters.`);
   const expiry = computeQuoteExpiry(p.deadline_utc, input.delivery_duration_hours);
@@ -427,8 +426,10 @@ export function sendQuote(projectId: string, input: QuoteInput, actorId: string)
   p.delivery_duration_hours = input.delivery_duration_hours;
   p.quote_expires_at = expiry;
   p.quote_sent_at = nowIso();
-  p.expected_doer_cost_inr = input.expected_doer_cost_inr;
-  p.margin_inr = amountInr - input.expected_doer_cost_inr;
+  // 33 / 33 / 34 split (PM decision). The doer share is the pool every doer offer comes from.
+  const split = revenueSplit(amountInr);
+  p.expected_doer_cost_inr = split.doer;
+  p.margin_inr = split.platform;
   p.qqd_id = actorId;
   p.status = "awaiting_payment";
   touch(p);
@@ -528,6 +529,9 @@ export function sendOffer(projectId: string, input: OfferInput, actorId: string)
     throw portalError(samePart.status === "offered" ? "This part already has an open offer. Withdraw it or wait for it to expire." : "This part already has a doer.");
   }
   if (input.payout_amount_inr <= 0) throw portalError("Set a payout amount.");
+  // All doers share the 33% doer pool; open offers count against it.
+  const poolLeft = doerPoolLeft(p);
+  if (input.payout_amount_inr > poolLeft) throw portalError(`That's more than the doer share. ${formatInr(poolLeft)} is left to offer on this project.`);
   const now = Date.now();
   p.doers.push({
     id: nextId("pd"), project_id: p.id, doer_id: d.id, doer_code: d.doer_code, discipline: input.discipline, payout_amount_inr: input.payout_amount_inr,
@@ -1406,11 +1410,6 @@ export function markNotificationRead(segment: Segment, id: string | "all") {
   }
 }
 
-/** Level percentage guidance for an offer (PRD 10.6 note: guidance, not a calculation). */
-export function suggestedPayout(p: Project, level: 1 | 2 | 3): Minor {
-  return percentOf(p.quote_amount_inr ?? 0, LEVEL_CUT[level]);
-}
-
 /* ------------------------------------------------------------------ */
 /* Brief redaction, doer rating, conduct, paid revisions & evidence   */
 /* ------------------------------------------------------------------ */
@@ -1552,7 +1551,7 @@ export function sendPaidRevisionQuote(projectId: string, input: QuoteInput, acto
     throw portalError("Client still has free revisions remaining.");
   }
   if (input.amount <= 0) throw portalError("Enter a quote amount above zero.");
-  if (input.currency !== p.client.currency) throw portalError(`Quotes for this client are in ${p.client.currency}.`);
+  if (input.currency !== QUOTE_CURRENCY) throw portalError("Quotes are in INR for now.");
   if (input.delivery_duration_hours <= 0) throw portalError("Enter a delivery duration.");
   const expiry = computeQuoteExpiry(p.deadline_utc, input.delivery_duration_hours);
   if (expiry && new Date(expiry).getTime() <= Date.now()) {
@@ -1566,8 +1565,10 @@ export function sendPaidRevisionQuote(projectId: string, input: QuoteInput, acto
   p.delivery_duration_hours = input.delivery_duration_hours;
   p.quote_expires_at = expiry;
   p.quote_sent_at = nowIso();
-  p.expected_doer_cost_inr = input.expected_doer_cost_inr;
-  p.margin_inr = amountInr - input.expected_doer_cost_inr;
+  // 33 / 33 / 34 split (PM decision). The doer share is the pool every doer offer comes from.
+  const split = revenueSplit(amountInr);
+  p.expected_doer_cost_inr = split.doer;
+  p.margin_inr = split.platform;
   p.qqd_id = actorId;
   p.paid_revision_pending = true;
   p.status = "awaiting_payment";

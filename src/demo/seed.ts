@@ -6,6 +6,7 @@
  * overdue. Names are fictional. Nothing here is fabricated for a public surface; the
  * portal is internal and this data only exists in demo mode.
  */
+import { revenueSplit } from "@/lib/margin";
 import type {
   ActivityEvent,
   Attachment,
@@ -51,21 +52,22 @@ export const DEMO_IDENTITY = { qqd: "op-meera", supervisor: "op-kabir", support:
 
 /* Clients ------------------------------------------------------------ */
 
-const client = (id: string, display_name: string, segment: ClientSummary["segment"], country: string, currency: Currency, projects_count: number): ClientSummary => ({
-  id, display_name, segment, country, currency, projects_count,
+/** Quotes are INR only for now (PM decision), so every client is billed in INR. */
+const client = (id: string, display_name: string, segment: ClientSummary["segment"], country: string, projects_count: number): ClientSummary => ({
+  id, display_name, segment, country, currency: "INR", projects_count,
 });
 
 export const clients = {
-  lena: client("c-lena", "Lena Hoffmann", "business", "Germany", "EUR", 4),
-  marcus: client("c-marcus", "Marcus Bell", "agency", "United Kingdom", "GBP", 11),
-  priya: client("c-priya", "Priya Nambiar", "individual", "India", "INR", 2),
-  daniel: client("c-daniel", "Daniel Okafor", "business", "Canada", "CAD", 6),
-  aisha: client("c-aisha", "Aisha Al Mansoori", "business", "United Arab Emirates", "AED", 3),
-  tom: client("c-tom", "Tom Reynolds", "individual", "Australia", "AUD", 1),
-  sophie: client("c-sophie", "Sophie Laurent", "agency", "United States", "USD", 14),
-  rahul: client("c-rahul", "Rahul Mehta", "business", "India", "INR", 7),
-  grace: client("c-grace", "Grace Kim", "individual", "United States", "USD", 2),
-  oliver: client("c-oliver", "Oliver Grant", "agency", "United Kingdom", "GBP", 9),
+  lena: client("c-lena", "Lena Hoffmann", "business", "Germany", 4),
+  marcus: client("c-marcus", "Marcus Bell", "agency", "United Kingdom", 11),
+  priya: client("c-priya", "Priya Nambiar", "individual", "India", 2),
+  daniel: client("c-daniel", "Daniel Okafor", "business", "Canada", 6),
+  aisha: client("c-aisha", "Aisha Al Mansoori", "business", "United Arab Emirates", 3),
+  tom: client("c-tom", "Tom Reynolds", "individual", "Australia", 1),
+  sophie: client("c-sophie", "Sophie Laurent", "agency", "United States", 14),
+  rahul: client("c-rahul", "Rahul Mehta", "business", "India", 7),
+  grace: client("c-grace", "Grace Kim", "individual", "United States", 2),
+  oliver: client("c-oliver", "Oliver Grant", "agency", "United Kingdom", 9),
 };
 
 /* Doers -------------------------------------------------------------- */
@@ -159,16 +161,12 @@ function project(seed: ProjectSeed): Project {
   return {
     category_answers: [],
     deadline_utc: null,
-    quote_amount: null,
-    quote_currency: seed.client.currency,
     quote_amount_inr: null,
     quote_note: null,
     delivery_duration_hours: null,
     quote_expires_at: null,
     quote_sent_at: null,
     credits_applied_inr: 0,
-    expected_doer_cost_inr: null,
-    margin_inr: null,
     qqd_id: null,
     supervisor_id: null,
     supervisor_assigned_at: null,
@@ -206,6 +204,11 @@ function project(seed: ProjectSeed): Project {
     unread_internal: 0,
     held_count: 0,
     ...seed,
+    // INR only for now: the client quote is the INR amount, split 33 / 33 / 34.
+    quote_amount: seed.quote_amount_inr ?? seed.quote_amount ?? null,
+    quote_currency: "INR",
+    expected_doer_cost_inr: seed.quote_amount_inr != null ? revenueSplit(seed.quote_amount_inr).doer : null,
+    margin_inr: seed.quote_amount_inr != null ? revenueSplit(seed.quote_amount_inr).platform : null,
   };
 }
 
@@ -236,7 +239,8 @@ function assignment(projectId: string, doerN: number, discipline: CategorySlug, 
 
 /** INR equivalents use a fixed demo FX table. Real rates are recorded at capture. */
 export const DEMO_FX_TO_INR: Record<Currency, number> = { INR: 1, USD: 84.2, GBP: 107.6, AUD: 55.1, EUR: 91.3, AED: 22.9, CAD: 61.4 };
-const inr = (amount: number, currency: Currency) => Math.round(amount * DEMO_FX_TO_INR[currency]);
+/** Converted to INR and rounded to the nearest Rs 100, since quotes are INR only now. */
+const inr = (amount: number, currency: Currency) => (currency === "INR" ? amount : Math.round((amount * DEMO_FX_TO_INR[currency]) / 10_000) * 10_000);
 
 export const projects: Project[] = [
   /* ---- Awaiting quote: QQD quote queue ---- */
@@ -733,16 +737,16 @@ export const tickets: Ticket[] = [
 export const refunds: RefundRequest[] = [
   {
     id: "rf-1", ticket_reference: "SUP-000394",
-    project: { id: "p-1236", code: "AX-001236", title: "Product photo retouching, 60 images", category: "creative", quote_amount: 36_000, quote_currency: "GBP", quote_amount_inr: inr(36_000, "GBP"), status: "in_progress" },
-    kind: "partial", amount: 12_000, currency: "GBP", recommended_by: "Devika Nair",
+    project: { id: "p-1236", code: "AX-001236", title: "Product photo retouching, 60 images", category: "creative", quote_amount: inr(36_000, "GBP"), quote_currency: "INR", quote_amount_inr: inr(36_000, "GBP"), status: "in_progress" },
+    kind: "partial", amount: inr(12_000, "GBP"), currency: "INR", recommended_by: "Devika Nair",
     recommendation: "Client received 40 of 60 images on time; remaining 20 delivered three days late after two reminders. Recommend refunding one third.",
     liability_decision: "partial", liability_reason: "20 of 60 images were three days late after two reminders. Doer paid two thirds.", liability_decided_by: "Kabir Malhotra",
     approved_at: ago(5 * HOUR), status: "awaiting_execution", executed_by: null, executed_at: null,
   },
   {
     id: "rf-2", ticket_reference: "SUP-000388",
-    project: { id: "p-1215", code: "AX-001215", title: "Market sizing for an EV charging startup", category: "research", quote_amount: 41_000, quote_currency: "EUR", quote_amount_inr: inr(41_000, "EUR"), status: "cancelled" },
-    kind: "full", amount: 41_000, currency: "EUR", recommended_by: "Ishita Bose",
+    project: { id: "p-1215", code: "AX-001215", title: "Market sizing for an EV charging startup", category: "research", quote_amount: inr(41_000, "EUR"), quote_currency: "INR", quote_amount_inr: inr(41_000, "EUR"), status: "cancelled" },
+    kind: "full", amount: inr(41_000, "EUR"), currency: "INR", recommended_by: "Ishita Bose",
     recommendation: "No doer accepted within the window and the client's board date passed. Company process failure, full refund.",
     liability_decision: "company_process", liability_reason: "No doer was found in time. Not the doer's fault.", liability_decided_by: "Rohan Verma",
     approved_at: ago(10 * DAY), status: "executed", executed_by: "Meera Krishnan", executed_at: ago(9 * DAY),
@@ -780,7 +784,7 @@ const BANDS: [CategorySlug, string, number, number, number][] = [
 ];
 
 export const rateBands: RateBand[] = BANDS.flatMap(([category, scope_band, low, typical, high], i) =>
-  (["INR", "USD", "GBP", "EUR", "AUD", "AED", "CAD"] as Currency[]).map((currency) => {
+  (["INR"] as Currency[]).map((currency) => {
     const k = DEMO_FX_TO_INR[currency];
     const conv = (v: number) => (currency === "INR" ? v * 100 : Math.round((v / k) * 1.25) * 100);
     return { id: `rb-${i}-${currency}`, category, scope_band, currency, low: conv(low), typical: conv(typical), high: conv(high) };
@@ -790,12 +794,12 @@ export const rateBands: RateBand[] = BANDS.flatMap(([category, scope_band, low, 
 /* Ledger ------------------------------------------------------------- */
 
 export const ledger: LedgerEntry[] = [
-  { id: "lg-1", type: "payment_captured", project_code: "AX-001278", amount: 52_000, currency: "AUD", inr_equivalent: inr(52_000, "AUD"), fx_rate: DEMO_FX_TO_INR.AUD, actor: "Razorpay webhook", provider_ref: "pay_demo_9KQ2", created_at: ago(2 * MINUTE) },
-  { id: "lg-2", type: "payment_captured", project_code: "AX-001276", amount: 38_000, currency: "USD", inr_equivalent: inr(38_000, "USD"), fx_rate: DEMO_FX_TO_INR.USD, actor: "Razorpay webhook", provider_ref: "pay_demo_9KP7", created_at: ago(9 * MINUTE) },
+  { id: "lg-1", type: "payment_captured", project_code: "AX-001278", amount: inr(52_000, "AUD"), currency: "INR", inr_equivalent: inr(52_000, "AUD"), fx_rate: 1, actor: "Razorpay webhook", provider_ref: "pay_demo_9KQ2", created_at: ago(2 * MINUTE) },
+  { id: "lg-2", type: "payment_captured", project_code: "AX-001276", amount: inr(38_000, "USD"), currency: "INR", inr_equivalent: inr(38_000, "USD"), fx_rate: 1, actor: "Razorpay webhook", provider_ref: "pay_demo_9KP7", created_at: ago(9 * MINUTE) },
   { id: "lg-3", type: "payment_captured", project_code: "AX-001277", amount: 18_000_00, currency: "INR", inr_equivalent: 18_000_00, fx_rate: 1, actor: "Razorpay webhook", provider_ref: "pay_demo_9KN1", created_at: ago(21 * MINUTE) },
   { id: "lg-4", type: "payout_executed", project_code: "AX-001213", amount: 7_000_00, currency: "INR", inr_equivalent: 7_000_00, fx_rate: null, actor: "Arjun Rao", provider_ref: "pout_demo_4H2", created_at: ago(7 * DAY) },
   { id: "lg-5", type: "reserve_held", project_code: "AX-001213", amount: 1_067_00, currency: "INR", inr_equivalent: 1_067_00, fx_rate: null, actor: "System", provider_ref: null, created_at: ago(7 * DAY) },
-  { id: "lg-6", type: "refund_executed", project_code: "AX-001215", amount: 41_000, currency: "EUR", inr_equivalent: inr(41_000, "EUR"), fx_rate: DEMO_FX_TO_INR.EUR, actor: "Meera Krishnan", provider_ref: "rfnd_demo_2B9", created_at: ago(9 * DAY) },
+  { id: "lg-6", type: "refund_executed", project_code: "AX-001215", amount: inr(41_000, "EUR"), currency: "INR", inr_equivalent: inr(41_000, "EUR"), fx_rate: 1, actor: "Meera Krishnan", provider_ref: "rfnd_demo_2B9", created_at: ago(9 * DAY) },
   { id: "lg-7", type: "credits_applied", project_code: "AX-001270", amount: 0, currency: "INR", inr_equivalent: 0, fx_rate: null, actor: "Client", provider_ref: null, created_at: ago(70 * MINUTE) },
 ];
 

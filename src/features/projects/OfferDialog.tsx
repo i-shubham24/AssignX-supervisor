@@ -4,9 +4,10 @@ import type { CategorySlug, Doer, Project } from "@/types/domain";
 import { useAction, useDoers, useTraining } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/SessionProvider";
-import { CATEGORIES, CATEGORY_SLUGS, DOER_CONCURRENCY_CAP, LEVEL_CUT } from "@/lib/config";
+import { CATEGORIES, CATEGORY_SLUGS, DOER_CONCURRENCY_CAP, REVENUE_SPLIT } from "@/lib/config";
+import { doerPoolLeft } from "@/lib/margin";
 import { detectBriefPii } from "@/lib/input-safety";
-import { formatInr, minorToMajorString, parseMajorToMinor, percentOf } from "@/lib/money";
+import { formatInr, minorToMajorString, parseMajorToMinor } from "@/lib/money";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Textarea } from "@/components/ui/field";
@@ -83,7 +84,8 @@ export function OfferDialog({ project, open, onOpenChange }: { project: Project;
     },
   );
 
-  const guidance = selected ? percentOf(project.quote_amount_inr ?? 0, LEVEL_CUT[selected.level]) : null;
+  // Every doer on the project shares one pool: 33% of the quote.
+  const guidance = selected ? doerPoolLeft(project) : null;
   const atCap = selected ? selected.active_project_count >= DOER_CONCURRENCY_CAP : false;
   const modules = (training.data ?? []).filter((m) => m.state === "published" && m.audience !== "supervisor");
   const scopePiiWarnings = useMemo(() => detectBriefPii(scope, project.client.display_name), [scope, project.client.display_name]);
@@ -184,11 +186,11 @@ export function OfferDialog({ project, open, onOpenChange }: { project: Project;
                   label="Doer payout (INR)"
                   required
                   error={error}
-                  hint={guidance !== null ? `Level ${selected.level} guide: ${LEVEL_CUT[selected.level]}% of the quote, about ${formatInr(guidance)}.` : undefined}
+                  hint={guidance !== null ? `Doers share ${REVENUE_SPLIT.doer}% of the quote. ${formatInr(guidance)} is left to offer.` : undefined}
                   aside={
                     guidance ? (
                       <button type="button" className="text-xs font-semibold text-primary hover:underline" onClick={() => setPayout(minorToMajorString(guidance))}>
-                        Use guide
+                        Use the rest
                       </button>
                     ) : null
                   }

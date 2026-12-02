@@ -168,10 +168,35 @@ export function assertSegment(ctx: StaffContext, ...allowed: Segment[]): Respons
   return null;
 }
 
-export function computeTdsPaise(fyBefore: number, gross: number): number {
-  const threshold = 30_000_00;
+/**
+ * Object-level authorisation for one project (BOLA). QQD and Support may act on any
+ * project; a supervisor only on projects assigned to them. Out of scope answers 404,
+ * exactly like a missing project, so ids cannot be probed (NFR-013).
+ */
+export async function assertProjectScope(ctx: StaffContext, projectId: string): Promise<Response | null> {
+  const { data } = await ctx.admin.from("projects").select("id, supervisor_id").eq("id", projectId).maybeSingle();
+  const row = data as { id: string; supervisor_id: string | null } | null;
+  if (!row) return jsonResponse({ message: "Not found." }, 404);
+  if (ctx.segment === "supervisor" && row.supervisor_id !== ctx.user.id) return jsonResponse({ message: "Not found." }, 404);
+  return null;
+}
+
+/** The project a message belongs to, via its thread. */
+export async function projectIdForMessage(ctx: StaffContext, messageId: string): Promise<string | null> {
+  const { data } = await ctx.admin.from("messages").select("thread_id, threads(project_id)").eq("id", messageId).maybeSingle();
+  const row = data as { threads: { project_id: string } | { project_id: string }[] | null } | null;
+  const t = Array.isArray(row?.threads) ? row?.threads[0] : row?.threads;
+  return t?.project_id ?? null;
+}
+
+/**
+ * Section 194J TDS on one payment against the payee's cumulative financial-year total
+ * (PRD 14.5). The live payout path uses the SQL twin public.tds_on_payment (migration 0181)
+ * with the rate and threshold from portal_config; both round down to the paisa.
+ */
+export function computeTdsPaise(fyBefore: number, gross: number, rateBps = 1000, threshold = 30_000_00): number {
   const after = fyBefore + gross;
-  if (after <= threshold) return 0;
-  if (fyBefore > threshold) return Math.round(gross * 0.1);
-  return Math.min(gross, Math.round(after * 0.1));
+  if (gross <= 0 || after <= threshold) return 0;
+  if (fyBefore > threshold) return Math.floor((gross * rateBps) / 10000);
+  return Math.min(gross, Math.floor((after * rateBps) / 10000));
 }

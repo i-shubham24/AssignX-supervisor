@@ -26,7 +26,7 @@ import { useAction, useHeld, useMessages, useOperators, useProject, useRefunds }
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/SessionProvider";
 import type { Project, ProjectDoer, RefundRequest } from "@/types/domain";
-import { effectivePayout, projectMargin } from "@/lib/margin";
+import { effectivePayout, projectMargin, revenueSplit } from "@/lib/margin";
 import { parseMajorToMinor } from "@/lib/money";
 import { detectBriefPii } from "@/lib/input-safety";
 import { triggerFileDownload } from "@/lib/attachment-files";
@@ -771,6 +771,7 @@ function MoneyPanel({ p }: { p: Project }) {
   const payouts = p.doers.filter(isActiveDoer).reduce((s, d) => s + effectivePayout(d), 0);
   const offered = p.doers.filter((d) => d.status === "offered").reduce((s, d) => s + d.payout_amount_inr, 0);
   const margin = projectMargin(p);
+  const split = p.quote_amount_inr !== null ? revenueSplit(p.quote_amount_inr) : null;
   const qqd = operators.find((o) => o.id === p.qqd_id);
   const sup = operators.find((o) => o.id === p.supervisor_id);
   const exportEvidence = useAction(
@@ -800,12 +801,12 @@ function MoneyPanel({ p }: { p: Project }) {
         className="grid-cols-2 sm:grid-cols-3"
         cols={3}
         items={[
-          { k: "Client quote", v: p.quote_amount !== null ? <Money amount={p.quote_amount} currency={p.quote_currency} /> : "Not quoted" },
-          { k: "In INR", v: <Money amount={p.quote_amount_inr} /> },
+          { k: "Client quote", v: p.quote_amount_inr !== null ? <Money amount={p.quote_amount_inr} /> : "Not quoted" },
           { k: "Delivery time", v: p.delivery_duration_hours ? hoursToLabel(p.delivery_duration_hours) : "Not set" },
-          { k: "Doer cost estimate", v: <Money amount={p.expected_doer_cost_inr} /> },
+          { k: "Doer share (33%)", v: <Money amount={split?.doer ?? null} /> },
+          { k: "Supervisor share (33%)", v: <Money amount={split?.supervisor ?? null} /> },
           { k: "Doer payouts", v: <span><Money amount={payouts} />{offered ? <span className="block text-[11px] text-ink-3">+ {formatInr(offered)} in open offers</span> : null}</span> },
-          { k: "Margin", v: margin !== null ? <span className={cn("font-bold tabular", margin < 0 ? "text-danger-ink" : "text-success-ink")}>{formatInr(margin)}</span> : "Not set" },
+          { k: "AssignX share", v: margin !== null ? <span className={cn("font-bold tabular", margin < 0 ? "text-danger-ink" : "text-success-ink")}>{formatInr(margin)}</span> : "Not set" },
           { k: "Quoted by", v: qqd?.full_name ?? "Not yet" },
           { k: "Supervisor", v: <span className="flex flex-wrap items-center gap-1">{sup?.full_name ?? "Unassigned"}{me.segment === "qqd" && p.supervisor_id && ["in_progress", "in_review", "delivered"].includes(p.status) ? <ChangeSupervisorButton p={p} /> : null}</span> },
           { k: "Revisions used", v: `${p.revision_count} of ${FREE_REVISIONS} free` },

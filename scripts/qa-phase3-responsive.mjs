@@ -77,7 +77,8 @@ const checkGridMobileFirst = (filePath, expectedBreakpoints, label) => {
 
 checkGridMobileFirst(
   join(SRC, "features/auth/SignInPage.tsx"),
-  ["grid-cols-1", "lg:grid-cols-2"],
+  // Two columns from lg up, slightly wider on the art side since the Nexora redesign.
+  ["grid-cols-1", "lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]"],
   "SignInPage (Hero split)"
 );
 

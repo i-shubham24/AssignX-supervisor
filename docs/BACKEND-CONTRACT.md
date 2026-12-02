@@ -18,43 +18,50 @@ Money is integer minor units. Fields ending `_inr` are INR paise. `quote_amount`
 | `fetchMessages` | `GET /api/portal/projects/:id/messages?channel=` | Scoped | Includes held and removed messages for staff (FR-CH-012) |
 | `fetchHeld` | `GET /api/portal/queues/moderation` | All | Supervisor: own projects only |
 | `fetchDoers`, `fetchDoer`, `fetchDoerProjects` | `GET /api/portal/doers[/:id[/projects]]` | Supervisor, QQD | |
-| `fetchTickets`, `fetchTicket` | `GET /api/portal/tickets[/:id]` | Support, QQD | |
+| `fetchTickets`, `fetchTicket` | `GET /api/portal/tickets`, `/tickets/:id` | Support, QQD; supervisor own projects | Built (0183) |
 | `fetchVerification` | `GET /api/portal/doers?view=verification` | QQD, Supervisor | |
 | `fetchRefunds` | `GET /api/portal/refunds` | QQD | |
 | `fetchTraining` | `GET /api/portal/training` | QQD | |
 | `fetchRateBands` | `GET /api/portal/rate-reference` | QQD | Config table from AdminX |
 | `fetchLedger` | `GET /api/portal/ledger` | QQD | Append-only |
-| `fetchDisbursements` | `GET /api/portal/queues/disbursement` | QQD | Lines with gross, cumulative FY total, TDS, net |
 | `fetchActivity`, `fetchNotifications`, `fetchOperators` | `GET /api/portal/activity`, `/notifications`, `/people?kind=operators` | All | |
-| `sendQuote` | `POST /api/portal/projects/:id/quote` | QQD | Block when deadline minus duration is past (FR-SV-005). On an unpaid quote it updates it and posts "Your quote has been updated" |
-| `reopenQuote` | `POST /api/portal/projects/:id/reopen-quote` | QQD | Expired or unpaid quote back to the quote queue. A job must also cancel quotes 24h after expiry (PRD 6.8) |
+| `sendQuote` | `POST /api/portal/projects/:id/quote` | QQD | Built (0173 `portal_send_quote`). Body: `amount` (INR paise), `currency` (`INR` only for now), `delivery_duration_hours`, `note`. The server splits it 33% doers, 33% supervisor, 34% AssignX and returns the three shares. 422 when deadline minus duration is past (FR-SV-005) or the currency isn't INR; 409 on the wrong status or the 3-quote limit. On an unpaid quote it updates it and posts "Your quote has been updated" |
+| `reopenQuote` | `POST /api/portal/projects/:id/reopen-quote` | QQD | Built (0173 `portal_reopen_quote`). Unpaid quote, or one cancelled for expiry, back to the quote queue. `cron-middleware` cancels quotes 24h after expiry (PRD 6.8) |
 | `fetchApplications`, `decideSupervisorApplication`, `updateApplicationChecks` | `/api/portal/supervisor-applications[/:id[/decide]]` | QQD only | ID check and interview required before approval (FR-SV-014) |
 | `fetchTrainingModule`, `updateModule` | `GET /api/portal/training/:id`, `PATCH /training/:id/content` | QQD | Body is plain text; video links limited to YouTube, Vimeo, Loom |
 | `fetchWorkspaceLogins`, `addWorkspaceLogins` | `GET/POST /api/portal/workspace-logins` | QQD | Pool of anonymous logins; one per doer per project |
-| `assignSupervisor` | `POST /api/portal/projects/:id/assign-supervisor` | QQD | Only paid projects |
-| `sendOffer` | `POST /api/portal/projects/:id/offer-doer` | Supervisor | Verified doers only, 3-project cap, 2 hour expiry |
+| `assignSupervisor`, `reassignSupervisor` | `POST /api/portal/projects/:id/assign-supervisor`, `/reassign-supervisor` | QQD | Built (0175 `portal_assign_supervisor`). Body `supervisor_id`, plus `reason` on a reassign. Returns `{ active_projects, category_match }` for warnings. 409 on the wrong status or an already assigned project |
+| `sendOffer` | `POST /api/portal/projects/:id/offer-doer` | Supervisor | Built (0177 `portal_offer_doer`). Body `doer_id`, `discipline` (portal slug), `payout_amount_inr` (paise), `scope_note`, `required_module_id`. Verified doers only, live project cap, one open offer per part, within the 33% doer share, expiry from `portal_config`. Returns `{ offer_id, doer_code, offer_expires_at, doer_share_left_paise }` |
 | `withdrawOffer` | `POST /api/portal/offers/:id/withdraw` | Supervisor | |
 | `openToPool`, `selfAssign` | `POST /api/portal/projects/:id/open-pool`, `/self-assign` | Supervisor | Only after 2 failed offers (FR-SV-008) |
-| `setWorkingLink` | `POST /api/portal/assignments/:id/working-link` | Supervisor | https, approved hosts only (see SECURITY.md) |
+| `setWorkingLink` | `POST /api/portal/assignments/:id/working-link` | Supervisor | Built (0178 `portal_set_working_link`). Body `working_link`. Approved workspace hosts only (`portal_config.workspace_hosts`), after the doer accepts. First link tells the client an expert is on the project; the doer gets the link and workspace login in the doer chat. Returns `{ first, workspace_login }` |
 | `updateProgress` | `POST /api/portal/projects/:id/progress` | Supervisor | |
-| `postSnapshot` | `POST /api/portal/projects/:id/snapshot` | Supervisor | Strip image metadata server-side too |
-| `sendMessage` | `POST /api/portal/projects/:id/messages` | Scoped | Coordinator and Support messages are never screened |
+| `postSnapshot` | `POST /api/portal/projects/:id/snapshot` | Supervisor | Built (0180). Multipart `file` (PNG, JPEG, WebP or GIF, 15 MB) and `note`. While work is under way. Posted to the client chat |
+| `sendMessage` | `POST /api/portal/projects/:id/messages` | Scoped | Never screened (PRD 13.4). Supervisor: both chats on own projects. QQD: client chat until a supervisor is assigned, never the doer chat. Support: client chat only. Read-only once completed or cancelled. Clients and doers post through `screen-message` instead |
+| `recommendRefund` | `POST /api/portal/tickets/:id/recommend-refund` | Support | Built (0183). One per ticket, before approval |
+| `updateTicket` | `PATCH /api/portal/tickets/:id` | Support, QQD | Built (0183). Status, priority, owner, category; closing needs a resolution |
+| `resolveTicket` | `POST /api/portal/tickets/:id/resolve` | Support, QQD | Built (0183) |
+| `escalateToSupport` | `POST /api/portal/projects/:id/escalate` | Supervisor | Built (0183) |
+| `addDeliverable` | `POST /api/portal/projects/:id/attachments` | Supervisor | Built (0180). Multipart `file` and `kind` (`deliverable` or `quality_report`). Final checks only. Type checked from the bytes; 100 MB |
+| `removeAttachment` | `POST /api/portal/projects/:id/attachments/:fileId/remove` | Supervisor | Built (0180). Deliverables and reports only, during final checks |
 | `moderateMessage` | `POST /api/portal/messages/:id/moderate` | Supervisor (own), Support, QQD | |
-| `saveQc` | `PATCH /api/portal/projects/:id/qc` | Supervisor | |
+| `saveQc` | `PATCH /api/portal/projects/:id/qc` | Supervisor | Built. Final checks only. The server decides `completed_at` from the category checklist |
 | `addDeliverable`, `removeAttachment` | `POST /api/portal/projects/:id/attachments[/:aid/remove]` | Supervisor | Scan before available (NFR-016) |
-| `deliver` | `POST /api/portal/projects/:id/deliver` | Supervisor | Needs completed QC and at least one deliverable (FR-SV-010) |
-| `sendBack` | `POST /api/portal/projects/:id/send-back` | Supervisor | |
+| `deliver` | `POST /api/portal/projects/:id/deliver` | Supervisor | Built (0180 `portal_deliver`). Needs a complete QC, a deliverable and, for writing, the originality report. Frees doer slots |
+| `sendBack` | `POST /api/portal/projects/:id/send-back` | Supervisor | Built (0180 `portal_send_back`). `reason` at least a sentence. QQD alerted at the third |
 | `releasePayout` | `POST /api/portal/projects/:id/release-payout` | Supervisor | Only 14 days after delivery |
-| `submitOwnWork` | `POST /api/portal/projects/:id/submit-own-work` | Supervisor | Self-assigned work only |
-| `respondToFlag` | `POST /api/portal/projects/:id/flags/:fid/respond` | Supervisor | Posts to the client thread and marks the flag handled |
+| `submitOwnWork` | `POST /api/portal/projects/:id/submit-own-work` | Supervisor | Built (0180). Self-assigned projects only |
+| `respondToFlag` | `POST /api/portal/projects/:id/flags/:flagId/respond` | Supervisor | Built (0183). Posted in the client chat |
 | `replaceDoer` | `POST /api/portal/assignments/:id/replace` | Supervisor | Silent to the client; frees the doer's slot; revoke workspace access |
 | `fetchProjectHistory` | `GET /api/portal/projects/:id/history` | Scoped | Every action on the project |
-| `decideLiability` | `POST /api/portal/refunds/:id/liability` | Supervisor (own project) | Required before QQD can execute the refund |
-| `executePayout` | `POST /api/portal/payouts/:id/execute` | QQD only | Idempotency key required, immutable log |
-| `executeRefund` | `POST /api/portal/refunds/:id/execute` | QQD only | Idempotency key required |
+| `decideLiability` | `POST /api/portal/refunds/:id/liability` | Supervisor | Built (0183). `liability_decision`, `reason`, `partial_payout_inr`. Applied to each doer's payout |
+| `executePayout` | `POST /api/portal/payouts/:projectDoerId/execute` | QQD | Built (0181). After approval or silent release. PAN, payout method and block checks, cumulative financial-year 194J TDS, then a RazorpayX transfer. Returns gross, TDS, net and status; a failure (502) stays queued to retry with the same amounts |
+| `paySupervisor` | `POST /api/portal/projects/:id/pay-supervisor` | QQD | Built (0181). The supervisor's 33% share, same checks and TDS (own rate setting). No portal button yet |
+| `fetchDisbursements` | `GET /api/portal/queues/disbursement` | QQD | Built (0181 `portal_disbursement_queue`). Lines per doer with gross, year-to-date, TDS, net and status, plus `supervisor_line`, margin and reserve |
+| `executeRefund` | `POST /api/portal/refunds/:id/execute` | QQD | Built (0183). Needs the fault decision; refunds through Razorpay, returns credits, issues a credit note; 504 when Razorpay doesn't answer (check before retrying) |
 | `recordDocumentCheck`, `assignOnboarding`, `decideVerification` | `/api/portal/doers/verification/:id[...]` | QQD, Supervisor (assigned) | |
 | `createModule`, `setModuleState` | `POST/PATCH /api/portal/training[/:id]` | QQD | |
-| `replyTicket`, `updateTicket`, `resolveTicket`, `recommendRefund` | `/api/portal/tickets/:id/...` | Support, QQD | Resolution required to close |
+| `replyTicket` | `POST /api/portal/tickets/:id/entries` | Support, QQD | Built (0183). `body`, `internal`. Internal notes never reach the requester |
 | `setOnDuty`, `markNotificationRead` | `POST /api/portal/me/duty`, `/notifications/read` | All | |
 
 Money endpoints (`executePayout`, `executeRefund`, `sendQuote`) must accept an `Idempotency-Key` header and return the original result on a repeat, so a retried request can never pay twice.
@@ -78,7 +85,7 @@ The current backend (`D:/Giithub/assign-x/supabase`, migrations 0001 to 0170) im
 | 11 | Flags | Generic `flags` table, admin resolves | 3 per project, escalation chain, third flag opens a Support ticket |
 | 12 | Quote expiry | Fixed 72 hours | Deadline minus delivery duration; none without a deadline |
 | 13 | Auto-approve | 7 days | 14 days of silence releases the payout; the client side stays unapproved |
-| 14 | Payouts | Admin `release_payout`; supervisor commission per project | QQD executes per doer with cumulative FY TDS, 10% reserve, retry queue. Supervisors are salaried in the PRD |
+| 14 | Payouts | Admin `release_payout`; supervisor commission per project | QQD executes per doer with cumulative FY TDS, 10% reserve, retry queue. Project manager decision (2026-12-01): supervisors get 33% of each quote, doers share 33%, AssignX keeps 34% |
 | 15 | Refunds | Admin, full only | Support recommends, QQD executes, partial allowed, liability decision per project |
 | 16 | Tickets | Subject and category only | `SUP-000123` reference, priority, SLA, owner, internal notes, resolution, refund recommendation |
 | 17 | Client identity | Supervisor sees only a uuid | Staff need display name, segment, country and currency |

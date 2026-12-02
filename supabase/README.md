@@ -21,7 +21,7 @@ This folder contains the unified database migration and Edge Functions connectin
 Configure in Supabase Dashboard / CLI (never place secret keys inside frontend env files):
 
 - `SUPABASE_URL` & privileged Supabase backend key (`SUPABASE_<BACKEND>_KEY`)
-- `ANTHROPIC_API_KEY` (and optional `ANTHROPIC_SCREEN_MODEL`)
+- `ANTHROPIC_API_KEY` (and optional `ANTHROPIC_SCREEN_MODEL`, default `claude-haiku-5-5`, and `SCREEN_TIMEOUT_MS`, default 800)
 - `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAYX_ACCOUNT_NUMBER`
 - `RESEND_API_KEY`, `RESEND_FROM_EMAIL`
 - `CRON_WORKER_SECRET` (for `cron-middleware` `x-worker-secret` header)
@@ -37,3 +37,85 @@ VITE_SUPABASE_PUBLISHABLE_KEY=<publishable-key>
 ```
 
 When `VITE_API_BASE_URL` is left unset, [client.ts](file:///d:/AssignX%20Supervisor/src/api/client.ts) automatically routes `/api/portal/*` requests to `${VITE_SUPABASE_URL}/functions/v1/portal-api/api/portal/*`.
+
+## Deploying (backend team)
+
+The middleware is written here but deploys from the `assign-x` backend repo.
+
+1. In a clean branch of `assign-x`, from this repo run:
+   `npm run sync:backend -- ../path/to/assign-x` (dry run), then add `--write`.
+   It copies migrations 0171+ and the eight middleware functions, puts shared helpers in
+   `functions/_shared/portal/`, never deletes files and never copies secrets. It stops if a
+   migration number is already taken.
+2. Review the diff in `assign-x`, then `supabase db push` and deploy the eight functions.
+3. Set the Edge Function secrets listed above, plus `CRON_WORKER_SECRET`, and
+   `CLIENT_APP_ORIGINS` (comma list of the client app's origins) for `client-checkout`.
+4. Set three Vault secrets for the scheduler (0172):
+   `portal_cron_url` (the cron-middleware function URL), `portal_cron_apikey` (publishable key),
+   `cron_worker_secret` (same value as `CRON_WORKER_SECRET`).
+
+Migration 0172 retires `auto-approve-stale-deliveries`, `expire-stale-quotes` and
+`flag-unstaffed-projects` and schedules `portal-cron-middleware` every 5 minutes. Product
+decision recorded: the 14-day silent payout release replaces the old 7-day auto-approve.
+
+Migration 0173 is the quote write path. `portal_send_quote` and `portal_reopen_quote`
+(service role only, called by `portal-api`) check the status, take INR only, split the
+quote 33% doers / 33% supervisor / 34% AssignX (from `portal_config`),
+write the `quotes` row the client checkout reads, set the project fields and post a system
+message in the client thread (`messages.kind = 'system'`). `quotes_user` exposes `expires_at`.
+
+Migration 0174 and the `client-checkout` function are the client API for the redesigned
+client app: a `projects_client` view, client functions for submit, approve, changes (3 free),
+flags (3, the third opens a ticket), rating and re-quote, and a `project_flags` table the
+portal now reads. The contract is in [docs/CLIENT-API.md](../docs/CLIENT-API.md).
+
+Migration 0175 is the payment handoff. `mark_project_paid` refuses a capture once the quote
+has been expired for over 30 minutes, is idempotent on the payment id, alerts QQD on a
+first payment and sends a paid extra revision straight back to work.
+`portal_assign_supervisor` does the checked assign and reassign with alerts.
+
+Migration 0176 adds the PRD categories `ai_automation` and `marketing` to `create_project`
+(body otherwise unchanged from assign-x 0162) with default price sheets. portal-api maps
+backend codes to the portal's short names in `functions/_shared/categories.ts`.
+
+Migration 0177 is the offer loop: `portal_offer_doer`, Dolancer accept and decline
+(`respond_to_doer_offer`, `claim_project_as_doer`), `portal_open_pool`, `portal_expire_offers`
+(used by `cron-middleware`), automatic `expert-NN` workspace logins, and a `doer_pool` view
+limited to the doer's own offers and opened pool projects.
+
+Migration 0178 is the workspace link and start gate: `portal_config.workspace_hosts`,
+`portal_set_working_link` (allow-list, client and doer messages), `set_working_doc` with the
+same allow-list, and `start_work` requiring a link on the doer's own part.
+
+Migration 0179 is chat through screening: thread access for every assigned doer and for QQD
+before a supervisor, `chat_sender` (used by `screen-message`), the `messages_client` and
+`messages_doer` views with PRD labels and the author's own held messages, realtime that never
+broadcasts a held message, and alerts for everyone who should know.
+
+Migration 0180 is files, quality check and delivery: the private `portal-files` bucket and
+`project_files`, part-by-part submit (`submit_part`, `submit_for_review`), `portal_deliver`,
+`portal_send_back`, `portal_submit_own_work`, and `project_files_client` with
+`client_file_download` for the `client-files` function. Deploy it before the Dolancer build that
+reads `projects_doer.part_submitted_at`.
+
+Migration 0181 is approval to payout: TDS settings in `portal_config`, gross/TDS/net on
+`razorpay_payouts`, `portal_release_project`, `portal_prepare_payout`, `portal_record_payout`,
+`portal_disbursement_queue` and a ready-to-pay alert for QQD. portal-api needs
+`RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAYX_ACCOUNT_NUMBER` to send payouts.
+
+Migration 0182 is notifications: the portal claims the templates it owns from
+`notify-deliver` and queues them for `portal-notify`, scheduled every minute (Vault secret
+`portal_notify_url`). `portal-notify` needs `RESEND_API_KEY` and `RESEND_FROM` (optional
+`PORTAL_FROM`, `DOLANCER_FROM`), `PORTAL_APP_URL`, `DOLANCER_APP_URL` and `CLIENT_APP_URL` for
+links, and for WhatsApp the same `WHATSAPP_TOKEN`, `WHATSAPP_PHONE_ID` and `WHATSAPP_TEMPLATE`
+as assign-x. Without a setting, that channel is skipped and logged.
+
+Migration 0183 is exceptions: ticket fields and internal notes on assign-x's tickets, ticket
+reply/update/resolve, supervisor escalation, flag replies, third-flag routing, and refunds
+(recommendation, fault decision, Razorpay refund with credits returned and a credit note).
+
+Migration 0184 is ops safeguards: `portal_stalled_scan` (run by cron-middleware), supervisor
+reminders instead of automatic silent release, the 10% chargeback reserve in
+`portal_reserves`, payout-failure alerts, and `portal_money_attention` for the retry queue.
+
+All of these migrations are safe to run more than once.

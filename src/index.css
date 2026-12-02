@@ -1,4 +1,7 @@
 /* Fonts are linked from index.html so the browser fetches them alongside this file. */
 @import "tailwindcss";
+
+/* Dark mode follows the app toggle (.dark on <html>), not the OS setting. */
+@custom-variant dark (&:where(.dark, .dark *));
 @import "./styles/theme.css";
 @import "./styles/base.css";

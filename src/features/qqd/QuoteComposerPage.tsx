@@ -1,18 +1,18 @@
 import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { AlertTriangle, ArrowRight, CalendarClock, Eye, Info, Paperclip, Send } from "lucide-react";
+import { AlertTriangle, ArrowRight, CalendarClock, Eye, Paperclip, Send } from "lucide-react";
 import { useAction, useProject, useRateBands } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/SessionProvider";
-import { CATEGORIES, FREE_REVISIONS, QUOTE_NOTE_MAX, SLA, URGENCY } from "@/lib/config";
+import { CATEGORIES, FREE_REVISIONS, PLATFORM_SHARE_PERCENT, QUOTE_CURRENCY, QUOTE_NOTE_MAX, REVENUE_SPLIT, SLA, URGENCY } from "@/lib/config";
 import { formatDateTime, formatRelative, HOUR, hoursToLabel } from "@/lib/datetime";
 import { formatInr, formatMoney, parseMajorToMinor } from "@/lib/money";
-import { DEMO_FX_TO_INR } from "@/demo/seed";
+import { revenueSplit } from "@/lib/margin";
 import { cn } from "@/lib/cn";
 import { env } from "@/lib/env";
 import { AttachmentPreviewDialog, type PreviewTarget } from "@/components/portal/AttachmentPreviewDialog";
 import { DemoNote, ErrorState, KeyValue, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
-import { CategoryBadge, Code, Pill, SideTag, StatusPill, UrgencyPill } from "@/components/portal/pills";
+import { CategoryBadge, Code, SideTag, StatusPill, UrgencyPill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
@@ -34,22 +34,20 @@ function Composer({ p }: { p: Project }) {
   const me = useMe();
   const bands = useRateBands();
   const [amount, setAmount] = useState("");
-  const [cost, setCost] = useState("");
   const [duration, setDuration] = useState<string>("72");
   const [note, setNote] = useState(p.quote_note ?? "");
   const [changing, setChanging] = useState(false);
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
-  const currency = p.client.currency;
+  // INR only for now (PM decision).
+  const currency = QUOTE_CURRENCY;
 
   const isPaidRevisionTarget = p.status === "delivered" && (p.revision_count >= FREE_REVISIONS || Boolean(p.paid_revision_pending));
 
   const send = useAction(
     () => {
       const minor = parseMajorToMinor(amount);
-      const costMinor = parseMajorToMinor(cost);
-      if (minor === null || minor <= 0) throw new Error(`PORTAL: Enter the quote in ${currency}, for example 420.`);
-      if (costMinor === null || costMinor <= 0) throw new Error("PORTAL: Enter the doer cost in INR.");
-      const payload = { amount: minor, currency, delivery_duration_hours: Number(duration), note, expected_doer_cost_inr: costMinor };
+      if (minor === null || minor <= 0) throw new Error("PORTAL: Enter the quote in INR, for example 12000.");
+      const payload = { amount: minor, currency, delivery_duration_hours: Number(duration), note };
       return isPaidRevisionTarget ? api.sendPaidRevisionQuote(p.id, payload, me.id) : api.sendQuote(p.id, payload, me.id);
     },
     { success: () => (isPaidRevisionTarget ? "Paid revision quote sent to the client." : p.status === "awaiting_payment" ? "Quote updated. The client is told." : "Quote sent to the client."), onSuccess: () => setChanging(false) },
@@ -58,15 +56,11 @@ function Composer({ p }: { p: Project }) {
   const pay = useAction(() => api.demo.clientPays(p.id), { success: "Demo: client paid. Project moved to assignment." });
 
   const minor = parseMajorToMinor(amount);
-  const costMinor = parseMajorToMinor(cost);
-  const quoteInr = minor !== null ? Math.round(minor * DEMO_FX_TO_INR[currency]) : null;
-  const margin = quoteInr !== null && costMinor !== null ? quoteInr - costMinor : null;
-  const marginPct = margin !== null && quoteInr ? Math.round((margin / quoteInr) * 100) : null;
+  const split = minor !== null && minor > 0 ? revenueSplit(minor) : null;
   const expiry = p.deadline_utc ? new Date(new Date(p.deadline_utc).getTime() - Number(duration) * HOUR) : null;
   const expiryPast = expiry ? expiry.getTime() <= Date.now() : false;
 
   const relevant = useMemo(() => (bands.data ?? []).filter((b) => b.category === p.category && b.currency === currency), [bands.data, p.category, currency]);
-  const relevantInr = useMemo(() => (bands.data ?? []).filter((b) => b.category === p.category && b.currency === "INR"), [bands.data, p.category]);
 
   const expired = p.status === "awaiting_payment" && p.quote_expires_at !== null && new Date(p.quote_expires_at).getTime() <= Date.now();
   const cancelledExpired = p.status === "cancelled" && p.cancellation_reason === "quote_expired";
@@ -147,12 +141,9 @@ function Composer({ p }: { p: Project }) {
               <p className="text-sm text-ink-3">No price guide for {CATEGORIES[p.category].label} in {currency}.</p>
             ) : (
               <ul className="space-y-2.5">
-                {relevant.map((b, i) => (
+                {relevant.map((b) => (
                   <li key={b.id}>
-                    <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
-                      <span className="font-semibold">{b.scope_band}</span>
-                      <span className="text-ink-3">{formatInr(relevantInr[i]?.typical ?? 0)} typical in INR</span>
-                    </div>
+                    <div className="text-[12.5px] font-semibold">{b.scope_band}</div>
                     <div className="mt-1 flex items-center gap-2 text-[12px] tabular">
                       <span className="text-ink-3">{formatMoney(b.low, currency)}</span>
                       <span className="relative h-1.5 flex-1 rounded-full bg-subtle">
@@ -172,10 +163,10 @@ function Composer({ p }: { p: Project }) {
             <Panel title={expired ? "Quote expired" : cancelledExpired ? "Cancelled: quote expired" : "Quote sent"} tone={expired || cancelledExpired ? "warning" : "client"}>
               <KeyValue
                 items={[
-                  { k: "Client quote", v: p.quote_amount !== null ? formatMoney(p.quote_amount, p.quote_currency) : "" },
+                  { k: "Client quote", v: p.quote_amount_inr !== null ? formatInr(p.quote_amount_inr) : "" },
                   { k: "Delivery", v: p.delivery_duration_hours ? hoursToLabel(p.delivery_duration_hours) : "" },
                   { k: "Expires", v: p.quote_expires_at ? formatDateTime(p.quote_expires_at) : "No expiry" },
-                  { k: "Expected margin", v: p.margin_inr !== null ? formatInr(p.margin_inr) : "" },
+                  { k: "AssignX share", v: p.margin_inr !== null ? formatInr(p.margin_inr) : "" },
                 ]}
               />
               {expired ? <p className="mt-3 text-xs text-warning-ink">The client can't pay an expired quote. It cancels itself 24 hours after expiry.</p> : null}
@@ -216,14 +207,6 @@ function Composer({ p }: { p: Project }) {
                 <Field label="Delivery duration" required hint="Working time needed. Sets the quote expiry.">
                   {({ id }) => <Select id={id} value={duration} onChange={setDuration} options={DURATIONS.map((h) => ({ value: String(h), label: hoursToLabel(h) }))} />}
                 </Field>
-                <Field label="Doer cost (INR)" required hint="Expected doer payout. Hidden from the client." aside={<SideTag side="internal" />}>
-                  {({ id, describedBy }) => (
-                    <div className="relative">
-                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm text-ink-3">₹</span>
-                      <Input id={id} inputMode="decimal" value={cost} onChange={(e) => setCost(e.target.value)} placeholder="0" className="pl-7 tabular" aria-describedby={describedBy} />
-                    </div>
-                  )}
-                </Field>
                 <Field label="Coordinator note" hint={`Optional. ${note.length}/${QUOTE_NOTE_MAX}`} aside={<SideTag side="client" />}>
                   {({ id, describedBy }) => <Textarea id={id} value={note} maxLength={QUOTE_NOTE_MAX} onChange={(e) => setNote(e.target.value)} rows={3} aria-describedby={describedBy} placeholder="For example: editable source files included." />}
                 </Field>
@@ -236,22 +219,22 @@ function Composer({ p }: { p: Project }) {
                   {expiryPast ? <p className="mt-1 text-ink-muted">Shorten the duration or check the deadline with the client.</p> : null}
                 </div>
 
-                {margin !== null && quoteInr ? (
+                {split ? (
                   <div className="rounded-xl border border-line-card p-3 text-[12.5px]">
                     <div className="mb-2 flex items-center justify-between">
-                      <span className="font-bold uppercase tracking-[0.06em] text-ink-3">Expected margin</span>
-                      <Pill tone={marginPct !== null && marginPct < 45 ? "warning" : "success"} dot={false}>{marginPct}% margin</Pill>
+                      <span className="font-bold uppercase tracking-[0.06em] text-ink-3">How it splits</span>
+                      <SideTag side="internal" />
                     </div>
                     <div className="grid grid-cols-3 gap-2 tabular">
-                      <span><span className="block text-ink-3">Quote in INR</span>{formatInr(quoteInr)}</span>
-                      <span><span className="block text-ink-3">Doer cost</span>{formatInr(costMinor ?? 0)}</span>
-                      <span><span className="block text-ink-3">Margin</span><b>{formatInr(margin)}</b></span>
+                      <span><span className="block text-ink-3">Doers {REVENUE_SPLIT.doer}%</span>{formatInr(split.doer)}</span>
+                      <span><span className="block text-ink-3">Supervisor {REVENUE_SPLIT.supervisor}%</span>{formatInr(split.supervisor)}</span>
+                      <span><span className="block text-ink-3">AssignX {PLATFORM_SHARE_PERCENT}%</span><b>{formatInr(split.platform)}</b></span>
                     </div>
-                    <p className="mt-2 flex items-center gap-1 text-[11px] text-ink-3"><Info className="h-3 w-3" /> INR at an estimated rate.</p>
+                    <p className="mt-2 text-[11px] text-ink-3">All doers on the project share the doer amount.</p>
                   </div>
                 ) : null}
 
-                <Button variant="primary" size="lg" className="w-full" disabled={expiryPast || !amount || !cost} loading={send.isPending} onClick={() => send.mutate(undefined)}>
+                <Button variant="primary" size="lg" className="w-full" disabled={expiryPast || !amount} loading={send.isPending} onClick={() => send.mutate(undefined)}>
                   <Send /> Send quote
                 </Button>
                 <p className="text-center text-[11.5px] text-ink-3">The client sees you as Coordinator.</p>

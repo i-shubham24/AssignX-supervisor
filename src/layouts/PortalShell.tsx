@@ -170,7 +170,13 @@ function Sidebar({ inDrawer = false, onClose }: { inDrawer?: boolean; onClose?: 
           </div>
         ) : null}
 
-        <nav className={cn("min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-1", collapsed && "px-2.5")}>
+        <nav
+          className={cn(
+            "min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-1",
+            // Collapsed: no visible scrollbar stealing width, so icons and badges are never clipped.
+            collapsed && "px-1.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+          )}
+        >
           {groups.map((group) => (
             <div key={group ?? "root"} className="mt-3">
               {group && !collapsed ? <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-ink-3">{group}</div> : null}
@@ -199,7 +205,8 @@ function Sidebar({ inDrawer = false, onClose }: { inDrawer?: boolean; onClose?: 
                             className={cn(
                               "tabular flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-bold",
                               isActive ? "bg-white/25 text-white" : badge.urgent ? "bg-danger-dot text-white" : "bg-subtle text-ink-2",
-                              collapsed && "absolute -right-0.5 -top-0.5 h-4 min-w-4 px-1 text-[9.5px] ring-2 ring-surface",
+                              // Collapsed: sit inside the 40px icon box so the scroll area can't crop it.
+                              collapsed && "absolute right-0 top-0 h-4 min-w-4 px-1 text-[9.5px] leading-none ring-2 ring-surface",
                             )}
                             aria-label={`${badge.count}${badge.urgent ? ", some late" : ""}`}
                           >

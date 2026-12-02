@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { doerPoolLeft } from "@/lib/margin";
 import { Link } from "react-router-dom";
 import { ArrowRight, Clock, UserPlus, Users } from "lucide-react";
 import { useProjects } from "@/api/hooks";
@@ -64,7 +65,7 @@ function SourcingCard({ p, onOffer }: { p: Project; onOffer: () => void }) {
       <p className="mt-1 line-clamp-2 text-[13px] text-ink-muted">{p.description}</p>
       <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl bg-surface-2 p-3 text-[12px] sm:grid-cols-3">
         <div><div className="text-ink-3">Quote</div><Money amount={p.quote_amount_inr} /></div>
-        <div><div className="text-ink-3">Doer cost</div><Money amount={p.expected_doer_cost_inr} /></div>
+        <div><div className="text-ink-3">Left to offer</div><Money amount={doerPoolLeft(p)} /></div>
         <div><div className="text-ink-3">Deadline</div><SlaClock deadline={p.deadline_utc} warnWithin={24 * HOUR} /></div>
       </div>
       <div className="mt-3 space-y-1.5">

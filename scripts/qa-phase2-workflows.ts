@@ -52,8 +52,8 @@ async function runTests() {
 
   if (quoteTarget) {
     const qqdActor = "op-meera";
-    const quoteAmount = 45000;
-    const doerCost = 1800000;
+    // INR only, split 33 / 33 / 34 (PM decision). Doer pool here: Rs 14,850.
+    const quoteAmount = 45_000_00;
     const durationHours = 48;
     const note = "Includes research and 2 revision rounds.";
 
@@ -61,9 +61,8 @@ async function runTests() {
       quoteTarget.id,
       {
         amount: quoteAmount,
-        currency: quoteTarget.client.currency,
+        currency: "INR",
         delivery_duration_hours: durationHours,
-        expected_doer_cost_inr: doerCost,
         note,
       },
       qqdActor,
@@ -410,7 +409,7 @@ async function runTests() {
   assert(db.read.project(revTarget.id, "op-meera").paid_revision_pending === true, "Paid 4th+ revision marked pending");
   db.sendPaidRevisionQuote(
     revTarget.id,
-    { amount: 250_00, currency: "CAD", delivery_duration_hours: 24, expected_doer_cost_inr: 6000_00, note: "Add-on 4th revision round." },
+    { amount: 15_000_00, currency: "INR", delivery_duration_hours: 24, note: "Add-on 4th revision round." },
     "op-meera",
   );
   assert(db.read.project(revTarget.id, "op-meera").status === "awaiting_payment", "Paid revision quote awaits payment");

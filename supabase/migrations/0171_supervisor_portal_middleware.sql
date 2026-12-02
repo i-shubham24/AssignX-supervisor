@@ -261,10 +261,12 @@ create unique index if not exists project_doers_active_part_uniq
 alter table public.project_doers enable row level security;
 alter table public.project_doers force row level security;
 
+drop policy if exists project_doers_doer_select on public.project_doers;
 create policy project_doers_doer_select on public.project_doers
   for select to authenticated
   using (doer_id = (select auth.uid()));
 
+drop policy if exists project_doers_staff_select on public.project_doers;
 create policy project_doers_staff_select on public.project_doers
   for select to authenticated
   using (

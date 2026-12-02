@@ -13,7 +13,7 @@ import { Field, Textarea } from "@/components/ui/field";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { Select } from "@/components/ui/select";
 import { Ago, ProjectCell } from "@/features/projects/cells";
-import { DOER_CONCURRENCY_CAP, LEVEL_CUT } from "@/lib/config";
+import { DOER_CONCURRENCY_CAP } from "@/lib/config";
 import { formatDate, formatRelative } from "@/lib/datetime";
 import { formatInr } from "@/lib/money";
 import type { DoerConductEntry, DoerLevel } from "@/types/domain";
@@ -102,7 +102,7 @@ export default function DoerProfilePage() {
         <div className="space-y-4">
           <Panel>
             <div className="flex flex-col items-center text-center">
-              <RingGauge value={d.level === 3 ? 100 : d.level === 2 ? Math.min(100, ((d.projects_completed - 10) / 20) * 100) : Math.min(100, (d.projects_completed / 10) * 100)} label={`L${d.level}`} sub={`${LEVEL_CUT[d.level]}% cut`} size={160} />
+              <RingGauge value={d.level === 3 ? 100 : d.level === 2 ? Math.min(100, ((d.projects_completed - 10) / 20) * 100) : Math.min(100, (d.projects_completed / 10) * 100)} label={`L${d.level}`} sub={`${d.projects_completed} done`} size={160} />
               <p className="mt-3 text-[13px] text-ink-muted">{nextLevel(d.level, d.projects_completed, d.average_rating)}</p>
             </div>
             <KeyValue

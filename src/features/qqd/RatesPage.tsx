@@ -1,9 +1,9 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { useRateBands } from "@/api/hooks";
-import { PageHeader, Panel, Segmented } from "@/components/portal/kit";
+import { PageHeader, Panel } from "@/components/portal/kit";
 import { CategoryBadge } from "@/components/portal/pills";
-import { CATEGORY_SLUGS } from "@/lib/config";
-import { CURRENCIES, formatMoney, type Currency } from "@/lib/money";
+import { CATEGORY_SLUGS, QUOTE_CURRENCY } from "@/lib/config";
+import { formatMoney } from "@/lib/money";
 
 /**
  * Internal pricing guidance by category and scope (PRD 11.1). Read-only here: the
@@ -11,12 +11,11 @@ import { CURRENCIES, formatMoney, type Currency } from "@/lib/money";
  */
 export default function RatesPage() {
   const { data, isLoading } = useRateBands();
-  const [currency, setCurrency] = useState<Currency>("INR");
+  const currency = QUOTE_CURRENCY;
   const bands = useMemo(() => (data ?? []).filter((b) => b.currency === currency), [data, currency]);
   return (
     <>
       <PageHeader title="Price guide" sub="Typical prices. Edit them in AdminX." />
-      <Segmented className="mb-4" aria-label="Currency" value={currency} onChange={setCurrency} options={CURRENCIES.map((c) => ({ value: c, label: c }))} />
       <Panel padded={false}>
         {isLoading ? (
           <div className="skeleton m-4 h-64" />

@@ -8,7 +8,6 @@
  */
 import type {
   CategorySlug,
-  DoerLevel,
   Flag,
   ProjectStatus,
   Segment,
@@ -28,6 +27,7 @@ export const CATEGORIES: Record<CategorySlug, { label: string; short: string; ex
   it: { label: "IT & Software", short: "Software", expert: "Development Expert" },
   ai: { label: "AI Agents & Automations", short: "Automation", expert: "Automation Expert" },
   marketing: { label: "Marketing", short: "Marketing", expert: "Marketing Expert" },
+  security: { label: "Cyber Security", short: "Security", expert: "Security Expert" },
   research: { label: "Research & Business", short: "Research", expert: "Research Expert" },
   other: { label: "Something Else", short: "Other", expert: "Expert" },
 };
@@ -102,7 +102,16 @@ export const MESSAGE_MAX = 4000;
 
 /* Doer levels (PRD 2.4, 10.6) ----------------------------------------- */
 
-export const LEVEL_CUT: Record<DoerLevel, number> = { 1: 35, 2: 45, 3: 55 };
+/* Revenue split (project manager decision, 2026-12-01) ----------------- */
+
+/**
+ * Share of every quote, in percent. All doers on a project share the doer pool; AssignX
+ * keeps the rest (34%). Levels no longer change pay. Mirrors portal_config in migration 0173.
+ */
+export const REVENUE_SPLIT = { supervisor: 33, doer: 33 } as const;
+export const PLATFORM_SHARE_PERCENT = 100 - REVENUE_SPLIT.supervisor - REVENUE_SPLIT.doer;
+/** Quotes are in INR only for now. */
+export const QUOTE_CURRENCY = "INR" as const;
 
 /* TDS and reserve (PRD 14.5, 14.6) ------------------------------------ */
 
@@ -155,6 +164,12 @@ export const QC_CHECKLISTS: Record<CategorySlug, { id: string; label: string }[]
     { id: "accuracy", label: "Data accuracy" },
     { id: "originality", label: "Originality report where prose" },
     { id: "conclusions", label: "Conclusions supported" },
+  ],
+  security: [
+    { id: "scope", label: "Testing stayed inside the agreed scope" },
+    { id: "findings", label: "Findings ranked by risk" },
+    { id: "repro", label: "Steps to reproduce for each finding" },
+    { id: "fixes", label: "Fix advice included" },
   ],
   other: [],
 };

@@ -38,7 +38,7 @@ export interface Operator {
 /* Catalogue                                                           */
 /* ------------------------------------------------------------------ */
 
-export type CategorySlug = "writing" | "design" | "creative" | "it" | "ai" | "marketing" | "research" | "other";
+export type CategorySlug = "writing" | "design" | "creative" | "it" | "ai" | "marketing" | "security" | "research" | "other";
 
 export type Urgency = "standard" | "express" | "urgent";
 

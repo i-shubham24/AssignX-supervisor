@@ -32,7 +32,6 @@ export default function QuoteQueuePage() {
           columns={[
             { key: "p", header: "Task", cell: (p) => <ProjectCell p={p} showClient /> },
             { key: "u", header: "Urgency", width: "110px", cell: (p) => <Pill tone={URGENCY[p.urgency].tone} dot={false}>{URGENCY[p.urgency].label}</Pill> },
-            { key: "c", header: "Currency", width: "90px", cell: (p) => <span className="font-mono text-xs font-semibold">{p.client.currency}</span> },
             { key: "d", header: "Client deadline", width: "150px", cell: (p) => <span className="text-[13px] text-ink-muted">{p.deadline_utc ? formatDateTime(p.deadline_utc) : "None"}</span> },
             { key: "s", header: "Submitted", width: "110px", sort: (p) => p.created_at, cell: (p) => <Ago at={p.created_at} /> },
             { key: "sla", header: "Time left", width: "130px", cell: (p) => <SlaClock since={p.created_at} target={SLA.quote.target} escalate={SLA.quote.escalate} /> },
