@@ -19,6 +19,8 @@ import type {
   VerificationCase,
 } from "@/types/domain";
 import { call, GET, newIdempotencyKey, PATCH, POST } from "./client";
+import { env } from "@/lib/env";
+import * as restAdapter from "./rest-adapter";
 
 /* Reads ------------------------------------------------------------- */
 
@@ -29,8 +31,13 @@ export const fetchProjects = (actor: string, queue = "all") =>
 export const fetchProject = (id: string, actor: string) =>
   call(GET(`/api/portal/projects/${encodeURIComponent(id)}`), () => db.read.project(id, actor));
 export const fetchMessages = (projectId: string, channel: Channel) =>
-  call(GET(`/api/portal/projects/${encodeURIComponent(projectId)}/messages?channel=${encodeURIComponent(channel)}`), () => db.read.messages(projectId, channel), 140);
-export const fetchHeld = () => call(GET("/api/portal/queues/moderation"), db.read.held);
+  env.backendMode === "rest"
+    ? restAdapter.fetchRestMessages(projectId, channel)
+    : call(GET(`/api/portal/projects/${encodeURIComponent(projectId)}/messages?channel=${encodeURIComponent(channel)}`), () => db.read.messages(projectId, channel), 140);
+export const fetchHeld = () =>
+  env.backendMode === "rest"
+    ? restAdapter.fetchRestHeld()
+    : call(GET("/api/portal/queues/moderation"), db.read.held);
 export const fetchDoers = () => call(GET("/api/portal/doers"), db.read.doers);
 export const fetchDoer = (id: string) => call(GET(`/api/portal/doers/${encodeURIComponent(id)}`), () => db.read.doer(id));
 export const fetchDoerProjects = (id: string, actor: string) =>
@@ -48,7 +55,9 @@ export const fetchRateBands = () => call(GET("/api/portal/rate-reference"), db.r
 export const fetchLedger = () => call(GET("/api/portal/ledger"), db.read.ledger);
 export const fetchActivity = () => call(GET("/api/portal/activity"), db.read.activity, 120);
 export const fetchNotifications = (segment: Segment) =>
-  call(GET("/api/portal/notifications"), () => db.read.notifications(segment), 120);
+  env.backendMode === "rest"
+    ? restAdapter.fetchRestNotifications()
+    : call(GET("/api/portal/notifications"), () => db.read.notifications(segment), 120);
 export const fetchDisbursements = () => call(GET("/api/portal/queues/disbursement"), db.read.disbursements);
 export const fetchPayoutAttention = () => call(GET("/api/portal/payouts/attention"), db.read.payoutAttention);
 
@@ -170,6 +179,9 @@ export const postSnapshot = (projectId: string, fileOrName: File | string, note:
   });
 };
 export const sendMessage = (projectId: string, channel: Channel, bodyText: string, actor: string, attachments: Array<string | File> = []) => {
+  if (env.backendMode === "rest") {
+    return restAdapter.sendRestMessage(projectId, channel, bodyText, attachments);
+  }
   const names = attachments.map((a) => (typeof a === "string" ? a : a.name));
   const files = attachments.filter((a): a is File => typeof a !== "string");
   let payload: unknown = { channel, body: bodyText, attachments: names };
@@ -186,13 +198,17 @@ export const sendMessage = (projectId: string, channel: Channel, bodyText: strin
   });
 };
 export const moderateMessage = (messageId: string, decision: "approve" | "remove", actor: string) =>
-  call(POST(`/api/portal/messages/${encodeURIComponent(messageId)}/moderate`), () => db.moderate(messageId, decision, actor), {
-    body: { decision },
-  });
+  env.backendMode === "rest"
+    ? restAdapter.moderateRestMessage(messageId, decision)
+    : call(POST(`/api/portal/messages/${encodeURIComponent(messageId)}/moderate`), () => db.moderate(messageId, decision, actor), {
+        body: { decision },
+      });
 export const moderateMessagesBulk = (messageIds: string[], decision: "approve" | "remove", actor: string) =>
-  call(POST("/api/portal/messages/moderate-bulk"), () => db.moderateBulk(messageIds, decision, actor), {
-    body: { message_ids: messageIds, decision },
-  });
+  env.backendMode === "rest"
+    ? restAdapter.moderateRestMessagesBulk(messageIds, decision)
+    : call(POST("/api/portal/messages/moderate-bulk"), () => db.moderateBulk(messageIds, decision, actor), {
+        body: { message_ids: messageIds, decision },
+      });
 export const saveQc = (projectId: string, qc: Omit<QcRecord, "completed_at">, actor: string) =>
   call(PATCH(`/api/portal/projects/${encodeURIComponent(projectId)}/qc`), () => db.saveQc(projectId, qc, actor), {
     latency: 120,
@@ -304,7 +320,9 @@ export const savePreferences = (actor: string, prefs: Parameters<typeof db.saveP
 export const setOnDuty = (operatorId: string, onDuty: boolean) =>
   call(POST("/api/portal/me/duty"), () => db.setOnDuty(operatorId, onDuty), { latency: 100, body: { on_duty: onDuty } });
 export const markNotificationRead = (segment: Segment, id: string | "all") =>
-  call(POST("/api/portal/notifications/read"), () => db.markNotificationRead(segment, id), { latency: 80, body: { id } });
+  env.backendMode === "rest"
+    ? restAdapter.markRestNotificationRead(id)
+    : call(POST("/api/portal/notifications/read"), () => db.markNotificationRead(segment, id), { latency: 80, body: { id } });
 
 /* Demo-only simulations of the other surfaces ----------------------- */
 

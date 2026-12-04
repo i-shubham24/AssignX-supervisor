@@ -2,10 +2,10 @@
  * Client-side file registry and safe preview helpers.
  *
  * Keeps real File objects uploaded during the current browser session accessible for
- * preview/download without writing files to persistent browser storage, and builds safe
- * preview content for demo-mode files and KYC identity documents.
+ * preview/download without writing files to persistent browser storage, and resolves
+ * live authenticated attachments (signed URLs or NestJS binary streams).
  */
-import { buildPortalHeaders, resolvePortalUrl } from "@/api/client";
+import { buildPortalHeaders, refreshRestSession, resolvePortalUrl } from "@/api/client";
 import { env } from "./env";
 
 const sessionFiles = new Map<string, File>();
@@ -60,18 +60,37 @@ export function buildDemoPreviewSvg(title: string, subtitle: string, lines: stri
   return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-/** Fetches or resolves a safe signed download URL for live mode attachments. */
+/**
+ * Resolves a live attachment to an accessible HTTPS signed URL or a session Blob URL
+ * fetched with Bearer authentication (e.g. NestJS `StreamableFile` routes).
+ */
 export async function resolveLiveAttachmentUrl(attachmentId: string, fallbackUrl?: string | null): Promise<string | null> {
   if (fallbackUrl && /^https:\/\//i.test(fallbackUrl)) return fallbackUrl;
   if (env.demoMode) return null;
-  try {
-    const headers = await buildPortalHeaders(undefined, true);
-    const res = await fetch(resolvePortalUrl(`/api/portal/attachments/${encodeURIComponent(attachmentId)}/url`), {
-      headers,
+
+  const targetPath = fallbackUrl?.startsWith("/")
+    ? fallbackUrl
+    : `/api/portal/attachments/${encodeURIComponent(attachmentId)}/url`;
+
+  const attempt = () =>
+    fetch(resolvePortalUrl(targetPath), {
+      headers: buildPortalHeaders({ Accept: "*/*" }, true),
+      credentials: "include",
     });
+
+  try {
+    let res = await attempt();
+    if (res.status === 401 && (await refreshRestSession())) {
+      res = await attempt();
+    }
     if (!res.ok) return null;
-    const data = (await res.json()) as { url?: string };
-    return data.url && /^https:\/\//i.test(data.url) ? data.url : null;
+    const ct = (res.headers.get("content-type") ?? "").toLowerCase();
+    if (ct.includes("application/json")) {
+      const data = (await res.json()) as { url?: string };
+      return data.url && /^https:\/\//i.test(data.url) ? data.url : null;
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
   } catch {
     return null;
   }

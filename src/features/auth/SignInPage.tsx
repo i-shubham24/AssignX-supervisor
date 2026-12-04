@@ -4,7 +4,8 @@ import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, ShieldCheck } from "lucide-react";
 import { useSession } from "@/providers/session";
 import { env } from "@/lib/env";
-import { supabase } from "@/lib/supabase";
+import { parsePortalSegment, setRestTokens, type RestUserPayload } from "@/lib/rest-auth";
+import { resolvePortalUrl } from "@/api/client";
 import { SEGMENTS } from "@/lib/config";
 import type { Segment } from "@/types/domain";
 import { Button } from "@/components/ui/button";
@@ -19,78 +20,27 @@ const SEGMENT_DOT: Record<Segment, string> = {
   support: "bg-[#f59e0b]",
 };
 
-interface MfaEnrollState {
-  factorId: string;
-  qrCode: string | null;
-  secret: string | null;
-}
-
 /**
- * Sign-in: work email, email code, then authenticator app (two-step is required for
- * every portal account). In demo mode the segment picker stands in for the session.
+ * Sign-in: work email, email code, then authenticator app when 2FA is challenged.
+ * Connects to NestJS `assignX-backend` (`/auth/request-code`, `/auth/verify-code`,
+ * `/auth/2fa/validate`), or lets you pick a demo segment when `VITE_DEMO_MODE` is on.
  */
 export default function SignInPage() {
-  const { operator, needsMfa, signIn, refreshSession, signOut } = useSession();
+  const { operator, signIn, refreshSession, signOut } = useSession();
   const navigate = useNavigate();
-  const [step, setStep] = useState<"email" | "code" | "mfa">(() => (!env.demoMode && needsMfa ? "mfa" : "email"));
+  const [step, setStep] = useState<"email" | "code" | "mfa">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [totp, setTotp] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [mfaFactorId, setMfaFactorId] = useState<string | null>(null);
-  const [enrollSetup, setEnrollSetup] = useState<MfaEnrollState | null>(null);
-
-  useEffect(() => {
-    if (env.demoMode || !needsMfa) return;
-    setStep("mfa");
-    let active = true;
-    void (async () => {
-      try {
-        const factors = await supabase.auth.mfa.listFactors();
-        const verified = factors.data?.totp.find((f) => f.status === "verified");
-        if (verified && active) {
-          setMfaFactorId(verified.id);
-          setEnrollSetup(null);
-          return;
-        }
-        const { data, error: enrollErr } = await supabase.auth.mfa.enroll({ factorType: "totp" });
-        if (enrollErr || !data || !active) return;
-        setMfaFactorId(data.id);
-        const qr = data.totp?.qr_code?.startsWith("data:image/") ? data.totp.qr_code : null;
-        setEnrollSetup({ factorId: data.id, qrCode: qr, secret: data.totp?.secret ?? null });
-      } catch {
-        // Caught on submit if factors cannot be fetched.
-      }
-    })();
-    return () => {
-      active = false;
-    };
-  }, [needsMfa]);
+  const [restTempToken, setRestTempToken] = useState<string | null>(null);
 
   if (operator) return <Navigate to="/" replace />;
 
   const enter = (segment: Segment) => {
     signIn(segment);
     navigate("/", { replace: true });
-  };
-
-  const prepareMfaStep = async () => {
-    const factors = await supabase.auth.mfa.listFactors();
-    if (factors.error) throw new Error(factors.error.message);
-    const verified = factors.data.totp.find((f) => f.status === "verified");
-    if (verified) {
-      setMfaFactorId(verified.id);
-      setEnrollSetup(null);
-      setStep("mfa");
-      return;
-    }
-    const { data, error: enrollErr } = await supabase.auth.mfa.enroll({ factorType: "totp" });
-    if (enrollErr || !data) throw new Error(enrollErr?.message ?? "Could not start authenticator setup.");
-    setMfaFactorId(data.id);
-    const qr = data.totp?.qr_code?.startsWith("data:image/") ? data.totp.qr_code : null;
-    setEnrollSetup({ factorId: data.id, qrCode: qr, secret: data.totp?.secret ?? null });
-    setStep("mfa");
   };
 
   const submitEmail = async (e: React.FormEvent) => {
@@ -107,11 +57,14 @@ export default function SignInPage() {
     }
     setBusy(true);
     try {
-      const { error: otpErr } = await supabase.auth.signInWithOtp({
-        email: trimmed,
-        options: { shouldCreateUser: false },
+      const res = await fetch(resolvePortalUrl("/api/auth/request-code"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ email: trimmed, purpose: "LOGIN" }),
       });
-      if (otpErr) throw new Error(otpErr.message);
+      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      if (!res.ok) throw new Error(data.message || "Could not send a sign-in code. Check your work email.");
       setStep("code");
       toast.success(`Verification code sent to ${trimmed}.`);
     } catch (err) {
@@ -134,13 +87,39 @@ export default function SignInPage() {
     }
     setBusy(true);
     try {
-      const { error: verifyErr } = await supabase.auth.verifyOtp({
-        email: email.trim(),
-        token: code,
-        type: "email",
+      const res = await fetch(resolvePortalUrl("/api/auth/verify-code"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ email: email.trim(), code, purpose: "LOGIN" }),
       });
-      if (verifyErr) throw new Error(verifyErr.message);
-      await prepareMfaStep();
+      const data = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        userExists?: boolean;
+        user?: RestUserPayload;
+        accessToken?: string;
+        refreshToken?: string;
+        requires2FA?: boolean;
+        tempToken?: string;
+      };
+      if (!res.ok) throw new Error(data.message || "That email code was invalid or expired.");
+      if (!data.userExists || !data.user) {
+        setError("No staff portal account exists for this email. Ask your QQD lead.");
+        return;
+      }
+      if (!parsePortalSegment(data.user.segment ?? data.user.role)) {
+        setError("Your account does not hold a portal role claim yet. Ask your QQD lead.");
+        return;
+      }
+      if (data.requires2FA && data.tempToken) {
+        setRestTempToken(data.tempToken);
+        setStep("mfa");
+        return;
+      }
+      if (!data.accessToken) throw new Error("Sign-in did not return a session token.");
+      setRestTokens(data.accessToken, data.refreshToken);
+      await refreshSession();
+      navigate("/", { replace: true });
     } catch (err) {
       setError(toUserError(err, "That email code was invalid or expired."));
     } finally {
@@ -150,8 +129,8 @@ export default function SignInPage() {
 
   const submitTotp = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!/^\d{6}$/.test(totp)) {
-      setError("Enter the 6-digit code from your app.");
+    if (!/^[A-Za-z0-9]{6,8}$/.test(totp)) {
+      setError("Enter the 6-digit authenticator code or 8-character backup code.");
       return;
     }
     setError(null);
@@ -159,24 +138,27 @@ export default function SignInPage() {
       toast.message("Demo: pick a role below.");
       return;
     }
-    if (!mfaFactorId) {
-      setError("Authenticator setup is incomplete. Sign out and try again.");
+    if (!restTempToken) {
+      setError("Authenticator session expired. Start sign-in again.");
       return;
     }
     setBusy(true);
     try {
-      const { error: verifyErr } = await supabase.auth.mfa.challengeAndVerify({
-        factorId: mfaFactorId,
-        code: totp,
+      const res = await fetch(resolvePortalUrl("/api/auth/2fa/validate"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ email: email.trim(), code: totp, tempToken: restTempToken }),
       });
-      if (verifyErr) throw new Error(verifyErr.message);
+      const data = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        accessToken?: string;
+        refreshToken?: string;
+        user?: RestUserPayload;
+      };
+      if (!res.ok || !data.accessToken) throw new Error(data.message || "That authenticator code did not match.");
+      setRestTokens(data.accessToken, data.refreshToken);
       await refreshSession();
-      const { data: sess } = await supabase.auth.getSession();
-      const claim = sess.session?.user.app_metadata?.segment ?? sess.session?.user.user_metadata?.segment;
-      if (claim !== "qqd" && claim !== "supervisor" && claim !== "support") {
-        setError("Your account does not hold a portal role claim yet. Ask your QQD lead.");
-        return;
-      }
       navigate("/", { replace: true });
     } catch (err) {
       setTotp("");
@@ -207,7 +189,6 @@ export default function SignInPage() {
         transition={{ duration: 0.5, ease: [0.16, 1, 0.3, 1] }}
         className="grid w-full max-w-[1120px] grid-cols-1 gap-3 rounded-[28px] bg-surface p-3 shadow-soft-lg ring-1 ring-line-card lg:min-h-[640px] lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]"
       >
-        {/* Form side */}
         <section className="flex flex-col px-4 py-6 sm:px-10 sm:py-9">
           <div className="text-[17px] font-extrabold tracking-[-0.02em] text-ink">
             AssignX<span className="text-primary">.</span>
@@ -221,9 +202,7 @@ export default function SignInPage() {
                 ? "Sign in with your AssignX work email."
                 : step === "code"
                   ? `Enter the code we sent to ${email || "your email"}.`
-                  : enrollSetup
-                    ? "Scan the QR code with your authenticator app."
-                    : "Enter the code from your authenticator app."}
+                  : "Enter the code from your authenticator app."}
             </p>
 
             <ol className="mt-6 grid grid-cols-3 gap-1 rounded-full bg-subtle p-1 text-[12.5px] font-semibold" aria-label="Sign-in steps">
@@ -269,19 +248,9 @@ export default function SignInPage() {
               </form>
             ) : (
               <form onSubmit={submitTotp} className="mt-6 space-y-4" noValidate>
-                {enrollSetup ? (
-                  <div className="flex items-center gap-4 rounded-2xl border border-line-card bg-surface-2 p-3">
-                    {enrollSetup.qrCode ? <img src={enrollSetup.qrCode} alt="Authenticator QR code" className="h-28 w-28 shrink-0 rounded-xl bg-white p-1.5" /> : null}
-                    <div className="min-w-0 text-[12.5px] text-ink-muted">
-                      <div className="mb-1 font-bold text-ink-2">Pair your app once</div>
-                      Scan this with Google Authenticator, 1Password or Authy.
-                      {enrollSetup.secret ? <p className="mt-1.5 break-all font-mono text-[11px] text-ink-3">Key: {enrollSetup.secret}</p> : null}
-                    </div>
-                  </div>
-                ) : null}
                 <Field label="Authenticator code" hint={env.demoMode ? "Demo: any 6 digits work." : undefined} error={error}>
                   {({ id, describedBy, invalid }) => (
-                    <Input id={id} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={totp} onChange={(e) => setTotp(e.target.value.replace(/\D/g, ""))} aria-describedby={describedBy} aria-invalid={invalid} autoFocus className="h-11 text-center font-mono text-[18px] tracking-[0.5em]" />
+                    <Input id={id} autoComplete="one-time-code" maxLength={8} value={totp} onChange={(e) => setTotp(e.target.value.replace(/[^A-Za-z0-9]/g, ""))} aria-describedby={describedBy} aria-invalid={invalid} autoFocus className="h-11 text-center font-mono text-[18px] tracking-[0.5em]" />
                   )}
                 </Field>
                 <Button type="submit" variant="dark" size="lg" className="h-11 w-full" loading={busy}>
@@ -295,7 +264,7 @@ export default function SignInPage() {
                       setStep("email");
                       setCode("");
                       setTotp("");
-                      setEnrollSetup(null);
+                      setRestTempToken(null);
                       setError(null);
                     }}
                     className="w-full text-center text-[12.5px] font-semibold text-ink-muted hover:text-ink"
@@ -331,7 +300,6 @@ export default function SignInPage() {
           </p>
         </section>
 
-        {/* Showcase side */}
         <Showcase />
       </motion.div>
     </div>

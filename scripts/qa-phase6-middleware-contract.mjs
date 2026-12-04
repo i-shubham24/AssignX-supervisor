@@ -25,142 +25,43 @@ function expectIncludes(relPath, content, needle, { caseInsensitive = false } = 
   }
 }
 
-const migration = readText("supabase/migrations/0171_supervisor_portal_middleware.sql");
-for (const token of [
-  "portal_segment",
-  "claim_project_as_doer",
-  "respond_to_doer_offer",
-  "set_working_doc",
-  "rating_level",
-  "submit_screened_message",
-  "payout_methods_doer",
-  "payouts_doer",
-  "projects_doer",
-  "project_doers",
-  "doer_ratings",
-  "doer_conduct_log",
-  "refund_requests",
-  "portal_idempotency",
-  "revoke insert on public.messages from anon, authenticated",
-  "security_barrier = true",
-]) {
-  expectIncludes("supabase/migrations/0171_supervisor_portal_middleware.sql", migration, token, {
-    caseInsensitive: true,
-  });
-}
-
-const cors = readText("supabase/functions/_shared/cors.ts");
-expectIncludes("supabase/functions/_shared/cors.ts", cors, "idempotency-key", {
-  caseInsensitive: true,
-});
-expectIncludes("supabase/functions/_shared/cors.ts", cors, "GET, POST, PATCH, OPTIONS");
-
-const admin = readText("supabase/functions/_shared/admin.ts");
-expectIncludes("supabase/functions/_shared/admin.ts", admin, "requireStaffSession");
-expectIncludes("supabase/functions/_shared/admin.ts", admin, "aal2");
-
-expectIncludes("supabase/functions/_shared/cors.ts", cors, "PORTAL_APP_ORIGINS");
-expectIncludes("supabase/functions/_shared/cors.ts", cors, "preflightResponse");
-expectIncludes("supabase/functions/_shared/cors.ts", cors, "applyCors");
-
-const portalIndex = readText("supabase/functions/portal-api/index.ts");
-expectIncludes("supabase/functions/portal-api/index.ts", portalIndex, "applyCors");
-const routesRead = readText("supabase/functions/portal-api/routes-read.ts");
-const routesWrite = readText("supabase/functions/portal-api/routes-write.ts");
-
-const screenMsg = readText("supabase/functions/screen-message/index.ts");
-expectIncludes("supabase/functions/screen-message/index.ts", screenMsg, "FAIL_CLOSED");
-expectIncludes("supabase/functions/screen-message/index.ts", screenMsg, "800");
-expectIncludes("supabase/functions/screen-message/index.ts", screenMsg, "portal_check_rate_limit");
-
-const m0185 = readText("supabase/migrations/0185_portal_gaps_and_realtime.sql");
-for (const token of [
-  "portal_record_document_check",
-  "portal_assign_onboarding",
-  "portal_decide_verification",
-  "portal_decide_supervisor_application",
-  "portal_rate_bands",
-  "portal_rate_limits",
-  "portal_check_rate_limit",
-  "portal_handle_refund_webhook",
-  "messages_broadcast_moderation",
-  "razorpay_payouts_broadcast_disbursement",
-]) {
-  expectIncludes("supabase/migrations/0185_portal_gaps_and_realtime.sql", m0185, token, { caseInsensitive: true });
-}
-
-const refundWebhook = readText("supabase/functions/razorpay-refund-webhook/index.ts");
-expectIncludes("supabase/functions/razorpay-refund-webhook/index.ts", refundWebhook, "x-razorpay-signature");
-expectIncludes("supabase/functions/razorpay-refund-webhook/index.ts", refundWebhook, "portal_handle_refund_webhook");
-
-for (const token of [
-  "/api/portal/me",
-  "/api/portal/people",
-  "/api/portal/queues/",
-  "queue === \"quotes\"",
-  "queue === \"stalled\"",
-  "/api/portal/doers",
-  "\\/projects$",
-  "view === \"verification\"",
-  "/api/portal/tickets",
-  "/api/portal/refunds",
-  "/api/portal/training",
-  "/api/portal/supervisor-applications",
-  "/api/portal/workspace-logins",
-  "/api/portal/rate-reference",
-  "/api/portal/ledger",
-  "/api/portal/activity",
-  "/api/portal/notifications",
-  "/api/portal/payouts/attention",
-  "chargeback-evidence",
-  "/api/portal/me/preferences",
-]) {
-  expectIncludes("supabase/functions/portal-api/routes-read.ts", routesRead, token);
-}
-
-for (const token of [
-  "portal_check_rate_limit",
-  "doer-brief",
-  "doer_visible",
-  "/api/portal/workspace-logins",
-  "verification",
-  "portal_assign_onboarding",
-  "portal_decide_verification",
-  "portal_record_document_check",
-  "supervisor-applications",
-  "portal_decide_supervisor_application",
-  "/api/portal/training",
-  "lesson_questions",
-  "pay-supervisor",
-  "resolve-stuck",
-]) {
-  expectIncludes("supabase/functions/portal-api/routes-write.ts", routesWrite, token);
-}
-
-readText("supabase/functions/check-payout-account/index.ts");
-
-const payoutCode = readText("supabase/functions/send-payout-code/index.ts");
-expectIncludes("supabase/functions/send-payout-code/index.ts", payoutCode, "verified_email");
-
-const cron = readText("supabase/functions/cron-middleware/index.ts");
-expectIncludes("supabase/functions/cron-middleware/index.ts", cron, "cron-middleware");
-
 const apiClient = readText("src/api/client.ts");
 expectIncludes("src/api/client.ts", apiClient, "resolvePortalUrl");
-expectIncludes("src/api/client.ts", apiClient, "/functions/v1/portal-api");
+expectIncludes("src/api/client.ts", apiClient, "refreshRestSession");
+if (apiClient.includes("/functions/v1/portal-api") || apiClient.includes("@supabase")) {
+  failures.push("src/api/client.ts must not reference Supabase endpoints or SDK");
+}
+
+if (existsSync(resolve(root, "src/lib/supabase.ts"))) {
+  failures.push("src/lib/supabase.ts must be removed now that runtime uses NestJS REST + Socket.IO");
+}
+
+const pkg = JSON.parse(readText("package.json"));
+if (pkg.dependencies?.["@supabase/supabase-js"]) {
+  failures.push("package.json must not depend on @supabase/supabase-js");
+}
+if (!pkg.dependencies?.["socket.io-client"]) {
+  failures.push("package.json must include socket.io-client for NestJS /chat gateway");
+}
 
 const appTsx = readText("src/App.tsx");
 expectIncludes("src/App.tsx", appTsx, "env.configError");
 expectIncludes("src/App.tsx", appTsx, "ConfigErrorScreen");
-readText("src/components/portal/ConfigErrorScreen.tsx");
+const configErrSrc = readText("src/components/portal/ConfigErrorScreen.tsx");
+expectIncludes("src/components/portal/ConfigErrorScreen.tsx", configErrSrc, "VITE_API_BASE_URL");
+if (configErrSrc.includes("VITE_SUPABASE")) {
+  failures.push("ConfigErrorScreen.tsx must instruct NestJS VITE_API_BASE_URL setup, not Supabase vars");
+}
 
-async function loadEnvAndSupabase(defineEnv) {
+async function loadRestModules(defineEnv) {
   const result = await build({
     stdin: {
       contents: `
         import { env } from "./src/lib/env.ts";
-        import { supabase } from "./src/lib/supabase.ts";
-        export { env, supabase };
+        import { refreshRestSession, resolvePortalUrl } from "./src/api/client.ts";
+        import { extractRestUser, normalizeCategorySlug, operatorFromRestUser, setRestTokens } from "./src/lib/rest-auth.ts";
+        import * as restAdapter from "./src/api/rest-adapter.ts";
+        export { env, refreshRestSession, resolvePortalUrl, extractRestUser, normalizeCategorySlug, operatorFromRestUser, setRestTokens, restAdapter };
       `,
       resolveDir: root,
       loader: "ts",
@@ -169,6 +70,7 @@ async function loadEnvAndSupabase(defineEnv) {
     platform: "node",
     format: "cjs",
     write: false,
+    alias: { "@": resolve(root, "src") },
     define: { "import.meta.env": JSON.stringify(defineEnv) },
   });
   const mod = { exports: {} };
@@ -179,33 +81,280 @@ async function loadEnvAndSupabase(defineEnv) {
   return mod.exports;
 }
 
-const unconfigured = await loadEnvAndSupabase({ DEV: false, MODE: "production" });
+const unconfigured = await loadRestModules({ DEV: false, PROD: true, MODE: "production" });
 if (unconfigured.env.demoMode !== false) {
   failures.push("Production boot without VITE_DEMO_MODE must not enable demoMode");
 }
-if (!unconfigured.env.configError || !unconfigured.env.missingVars.includes("VITE_SUPABASE_URL")) {
-  failures.push("Production boot without Supabase env must populate env.configError and env.missingVars instead of throwing");
-}
-let supabaseGuarded = false;
-try {
-  void unconfigured.supabase.auth;
-} catch {
-  supabaseGuarded = true;
-}
-if (!supabaseGuarded) {
-  failures.push("Unconfigured production build must fail closed when supabase client is accessed");
+if (!unconfigured.env.configError || !unconfigured.env.missingVars.includes("VITE_API_BASE_URL")) {
+  failures.push("Production boot without VITE_API_BASE_URL must fail closed with VITE_API_BASE_URL in missingVars");
 }
 
-const privKey = ["sb", "sec" + "ret", "dummy123"].join("_");
-const withPrivileged = await loadEnvAndSupabase({
+const rawJwt = ["eyJhbGciOiJIUzI1NiJ9", "dummyPayload", "sig"].join(".");
+const withPrivileged = await loadRestModules({
   DEV: false,
+  PROD: true,
   MODE: "production",
-  VITE_SUPABASE_URL: "https://example.supabase.co",
-  VITE_SUPABASE_PUBLISHABLE_KEY: privKey,
+  VITE_API_BASE_URL: rawJwt,
 });
 if (!withPrivileged.env.privilegedKeyError || !withPrivileged.env.configError) {
-  failures.push("Privileged key passed as VITE_SUPABASE_PUBLISHABLE_KEY must trigger privilegedKeyError and fail closed");
+  failures.push("JWT or secret value passed in VITE_API_BASE_URL must trigger privilegedKeyError and fail closed");
 }
+
+const insecureRestProd = await loadRestModules({
+  DEV: false,
+  PROD: true,
+  MODE: "production",
+  VITE_API_BASE_URL: "http://localhost:3000/api/v1",
+});
+if (!insecureRestProd.env.configError) {
+  failures.push("Production boot with non-HTTPS VITE_API_BASE_URL must populate env.configError");
+}
+
+const restWithVersionPrefix = await loadRestModules({
+  DEV: false,
+  PROD: true,
+  MODE: "production",
+  VITE_API_BASE_URL: "https://api.assignx.in/api/v1",
+});
+if (restWithVersionPrefix.env.backendMode !== "rest" || restWithVersionPrefix.env.configError) {
+  failures.push("Production boot with HTTPS VITE_API_BASE_URL must enable rest backendMode without configError");
+}
+if (restWithVersionPrefix.env.socketOrigin !== "https://api.assignx.in") {
+  failures.push(`env.socketOrigin must strip /api/v1 path (got ${restWithVersionPrefix.env.socketOrigin})`);
+}
+if (restWithVersionPrefix.resolvePortalUrl("/api/portal/me") !== "https://api.assignx.in/api/v1/portal/me") {
+  failures.push(
+    `REST resolvePortalUrl must strip duplicate /api prefix when base URL ends with /api/v1 (got ${restWithVersionPrefix.resolvePortalUrl("/api/portal/me")})`,
+  );
+}
+if (restWithVersionPrefix.resolvePortalUrl("/api/projects/p1/messages") !== "https://api.assignx.in/api/v1/projects/p1/messages") {
+  failures.push("REST resolvePortalUrl must route /api/projects/:id/messages under /api/v1/projects/:id/messages");
+}
+if (restWithVersionPrefix.resolvePortalUrl("/api/auth/refresh") !== "https://api.assignx.in/api/v1/auth/refresh") {
+  failures.push("REST resolvePortalUrl must route /api/auth/refresh under /api/v1/auth/refresh");
+}
+if (
+  restWithVersionPrefix.resolvePortalUrl("/api/v1/projects/p1/chat/attachments/a1") !==
+  "https://api.assignx.in/api/v1/projects/p1/chat/attachments/a1"
+) {
+  failures.push(
+    `REST resolvePortalUrl must not double /v1/v1 on NestJS attachment downloadPath (got ${restWithVersionPrefix.resolvePortalUrl("/api/v1/projects/p1/chat/attachments/a1")})`,
+  );
+}
+
+const origWindow = globalThis.window;
+const origFetch = globalThis.fetch;
+try {
+  const mem = new Map();
+  globalThis.window = {
+    sessionStorage: {
+      getItem: (k) => (mem.has(k) ? mem.get(k) : null),
+      setItem: (k, v) => mem.set(k, String(v)),
+      removeItem: (k) => mem.delete(k),
+    },
+  };
+  restWithVersionPrefix.setRestTokens("tok_1", "ref_1");
+
+  const calls = [];
+  globalThis.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), method: init.method ?? "GET", body: init.body });
+    if (String(url).endsWith("/auth/refresh")) {
+      await new Promise((r) => setTimeout(r, 10));
+      return new Response(JSON.stringify({ accessToken: "tok_2", refreshToken: "ref_2" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (String(url).endsWith("/portal/messages/held")) {
+      return new Response(
+        JSON.stringify({
+          total: 1,
+          items: [
+            {
+              project: { id: "p_1", projectCode: "AX-10", title: "Landing", category: "WEBSITE_DEVELOPMENT" },
+              message: {
+                id: "m_1",
+                projectId: "p_1",
+                channel: "client",
+                sender: { role: "client", label: "Client" },
+                body: "Call me",
+                status: "held",
+                heldReason: "contact_details",
+                attachments: [],
+                createdAt: "2026-12-01T00:00:00Z",
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    if (String(url).endsWith("/messages")) {
+      if ((init.method ?? "GET") === "POST") {
+        return new Response(
+          JSON.stringify({
+            id: "m_2",
+            projectId: "p_1",
+            channel: "client",
+            sender: { role: "coordinator", label: "Coordinator", isOwn: true },
+            body: "Hi",
+            status: "sent",
+            attachments: [],
+            createdAt: "2026-12-01T00:00:00Z",
+          }),
+          { status: 201, headers: { "Content-Type": "application/json" } },
+        );
+      }
+      return new Response(JSON.stringify({ channel: "client", messages: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (String(url).endsWith("/internal-messages")) {
+      return new Response(JSON.stringify({ channel: "internal", messages: [] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
+    if (String(url).endsWith("/notifications")) {
+      return new Response(
+        JSON.stringify({
+          notifications: [{ id: "n_1", category: "work", title: "Update", message: "Done", isRead: false, createdAt: "2026-12-01T00:00:00Z" }],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
+    }
+    return new Response(JSON.stringify({ ok: true }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  const [r1, r2] = await Promise.all([
+    restWithVersionPrefix.refreshRestSession(),
+    restWithVersionPrefix.refreshRestSession(),
+  ]);
+  const refreshCount = calls.filter((c) => c.url.endsWith("/auth/refresh")).length;
+  if (!r1 || !r2 || refreshCount !== 1) {
+    failures.push(`refreshRestSession must deduplicate concurrent refreshes (got ${refreshCount} network calls)`);
+  }
+
+  const held = await restWithVersionPrefix.restAdapter.fetchRestHeld();
+  if (held.length !== 1 || held[0].project.category !== "it" || held[0].message.state !== "held") {
+    failures.push("fetchRestHeld must translate NestJS /portal/messages/held response cleanly");
+  }
+
+  await restWithVersionPrefix.restAdapter.moderateRestMessage("m_1", "approve");
+  const modCall = calls.find((c) => c.url.endsWith("/portal/messages/m_1/moderate"));
+  if (!modCall || modCall.body !== JSON.stringify({ action: "approve" })) {
+    failures.push("moderateRestMessage must POST { action } matching NestJS ModerateMessageDto");
+  }
+
+  await restWithVersionPrefix.restAdapter.fetchRestMessages("p_1", "internal");
+  if (!calls.some((c) => c.url === "https://api.assignx.in/api/v1/projects/p_1/internal-messages" && c.method === "GET")) {
+    failures.push("fetchRestMessages internal must hit /projects/:id/internal-messages");
+  }
+
+  await restWithVersionPrefix.restAdapter.sendRestMessage("p_1", "client", "Hi", []);
+  const sendCall = calls.find((c) => c.url === "https://api.assignx.in/api/v1/projects/p_1/messages" && c.method === "POST");
+  const sendBody = sendCall?.body ? JSON.parse(sendCall.body) : null;
+  if (!sendBody || sendBody.body !== "Hi" || !/^[A-Za-z0-9_-]+$/.test(sendBody.clientMessageId ?? "")) {
+    failures.push("sendRestMessage must send { body, clientMessageId } matching SendMessageDto");
+  }
+
+  const notes = await restWithVersionPrefix.restAdapter.fetchRestNotifications();
+  if (notes.length !== 1 || notes[0].read_at !== null) {
+    failures.push("fetchRestNotifications must map NestJS notification items cleanly");
+  }
+  await restWithVersionPrefix.restAdapter.markRestNotificationRead("all");
+  if (!calls.some((c) => c.url === "https://api.assignx.in/api/v1/notifications/read-all" && c.method === "PATCH")) {
+    failures.push("markRestNotificationRead('all') must PATCH /notifications/read-all");
+  }
+} finally {
+  if (origWindow === undefined) delete globalThis.window;
+  else globalThis.window = origWindow;
+  globalThis.fetch = origFetch;
+}
+if (
+  restWithVersionPrefix.normalizeCategorySlug("WEBSITE_DEVELOPMENT") !== "it" ||
+  restWithVersionPrefix.normalizeCategorySlug("CONTENT_WRITING") !== "writing" ||
+  restWithVersionPrefix.normalizeCategorySlug("UI_UX_DESIGN") !== "design"
+) {
+  failures.push("normalizeCategorySlug must map assignX-backend Prisma WorkCategory enums to portal slugs");
+}
+const wrappedOp = restWithVersionPrefix.operatorFromRestUser(
+  restWithVersionPrefix.extractRestUser({ user: { id: "u_1", role: "QQD", categories: ["WEBSITE_DEVELOPMENT"] } }),
+);
+if (!wrappedOp || wrappedOp.segment !== "qqd" || wrappedOp.categories[0] !== "it") {
+  failures.push("extractRestUser/operatorFromRestUser must support wrapped portal/me payloads and NestJS enums");
+}
+
+const restRelative = await loadRestModules({
+  DEV: false,
+  PROD: true,
+  MODE: "production",
+  VITE_API_BASE_URL: "/api/v1",
+});
+if (restRelative.env.socketOrigin !== "" || restRelative.resolvePortalUrl("/api/auth/me") !== "/api/v1/auth/me") {
+  failures.push("Relative VITE_API_BASE_URL must resolve same-origin Socket.IO and /api/v1 routes");
+}
+
+const restAuthSrc = readText("src/lib/rest-auth.ts");
+expectIncludes("src/lib/rest-auth.ts", restAuthSrc, "sessionStorage");
+if (restAuthSrc.includes("localStorage")) {
+  failures.push("src/lib/rest-auth.ts must use sessionStorage only and never touch localStorage");
+}
+
+const adapterSrc = readText("src/api/rest-adapter.ts");
+expectIncludes("src/api/rest-adapter.ts", adapterSrc, "/api/portal/messages/held");
+expectIncludes("src/api/rest-adapter.ts", adapterSrc, "action: decision");
+expectIncludes("src/api/rest-adapter.ts", adapterSrc, "/internal-messages");
+expectIncludes("src/api/rest-adapter.ts", adapterSrc, "/chat/attachments");
+expectIncludes("src/api/rest-adapter.ts", adapterSrc, "/api/notifications");
+
+const sessionProviderSrc = readText("src/providers/SessionProvider.tsx");
+expectIncludes("src/providers/SessionProvider.tsx", sessionProviderSrc, "/api/portal/me");
+expectIncludes("src/providers/SessionProvider.tsx", sessionProviderSrc, "/api/auth/me");
+expectIncludes("src/providers/SessionProvider.tsx", sessionProviderSrc, "refreshRestSession");
+expectIncludes("src/providers/SessionProvider.tsx", sessionProviderSrc, "/api/auth/logout");
+if (sessionProviderSrc.includes("@supabase")) {
+  failures.push("SessionProvider.tsx must not depend on @supabase");
+}
+
+const signInSrc = readText("src/features/auth/SignInPage.tsx");
+expectIncludes("src/features/auth/SignInPage.tsx", signInSrc, "/api/auth/request-code");
+expectIncludes("src/features/auth/SignInPage.tsx", signInSrc, "/api/auth/verify-code");
+expectIncludes("src/features/auth/SignInPage.tsx", signInSrc, "/api/auth/2fa/validate");
+if (signInSrc.includes("@supabase")) {
+  failures.push("SignInPage.tsx must not depend on @supabase");
+}
+
+const realtimeSrc = readText("src/lib/realtime.ts");
+expectIncludes("src/lib/realtime.ts", realtimeSrc, "socket.io-client");
+expectIncludes("src/lib/realtime.ts", realtimeSrc, "/chat");
+expectIncludes("src/lib/realtime.ts", realtimeSrc, "chat:join");
+expectIncludes("src/lib/realtime.ts", realtimeSrc, "chat:leave");
+expectIncludes("src/lib/realtime.ts", realtimeSrc, "message:new");
+expectIncludes("src/lib/realtime.ts", realtimeSrc, "moderation:held");
+
+const envExampleSrc = readText(".env.example");
+expectIncludes(".env.example", envExampleSrc, "VITE_API_BASE_URL");
+if (envExampleSrc.includes("VITE_SUPABASE")) {
+  failures.push(".env.example must not list VITE_SUPABASE_* now that backend is standardized on NestJS");
+}
+
+const vercelJsonRaw = readText("vercel.json");
+const vercelConfig = JSON.parse(vercelJsonRaw);
+if (vercelConfig.buildCommand !== "npm run build:demo") {
+  failures.push("vercel.json must keep demo buildCommand while live backend endpoints are still incomplete");
+}
+const rootHeaders = (vercelConfig.headers ?? []).find((entry) => entry.source === "/(.*)")?.headers ?? [];
+const cspHeader = rootHeaders.find((h) => h.key === "Content-Security-Policy")?.value ?? "";
+if (!cspHeader.includes("connect-src 'self' https: wss:")) {
+  failures.push("vercel.json CSP connect-src must permit 'self' https: wss: for REST and Socket.IO backends");
+}
+
+readText("docs/BACKEND-ALIGNMENT.md");
 
 if (failures.length > 0) {
   console.error("Phase 6 middleware contract check FAILED:");
@@ -215,4 +364,4 @@ if (failures.length > 0) {
   process.exit(1);
 }
 
-console.log("Phase 6 middleware contract check passed (10 artifacts + fail-closed boot checks verified).");
+console.log("Phase 6 middleware contract check passed (NestJS REST + Socket.IO alignment verified).");

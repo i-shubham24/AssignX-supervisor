@@ -1,148 +1,218 @@
 import { useEffect } from "react";
-import { useQueryClient } from "@tanstack/react-query";
-import { supabase } from "./supabase";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { io, type Socket } from "socket.io-client";
 import { env } from "./env";
+import { getRestAccessToken } from "./rest-auth";
 
 /**
- * Realtime subscriptions for the Supervisor Portal.
+ * Real-time client for NestJS `assignX-backend` Socket.IO `/chat` gateway.
  *
- * Three core rules:
- * 1. Every subscription channel is private and scoped to authenticated staff.
- * 2. setAuth() is called without arguments so Supabase automatically refreshes tokens.
- * 3. Delivery uses broadcast events from database triggers, preventing RLS leaks.
+ * Matches `src/modules/chat/chat.gateway.ts`:
+ * - Connects to `${env.socketOrigin}/chat` with JWT auth `{ token }` and credentials.
+ * - Joins per-project staff rooms with `chat:join` `{ projectId }` and leaves with `chat:leave`.
+ * - Listens to `message:new`, `message:updated`, `message:removed`, `moderation:held`,
+ *   `moderation:resolved`, plus forward-compatible `queue:changed` and `project:updated`.
  */
 
-export const topics = {
-  thread: (threadId: string) => `thread:${threadId}`,
-  project: (projectId: string) => `project:${projectId}`,
-  notifications: (userId: string) => `notifications:${userId}`,
-  moderation: "queue:moderation",
-  stalled: "queue:stalled",
-  disbursements: "queue:disbursements",
-} as const;
+interface ChatEventPayload {
+  id?: string;
+  projectId?: string;
+  channel?: "client" | "internal";
+  queue?: string;
+}
 
-type BroadcastHandler = (payload: unknown) => void;
+let sharedSocket: Socket | null = null;
+let subscriberCount = 0;
+let attachedClient: QueryClient | null = null;
+const joinedProjects = new Map<string, number>();
 
-export function subscribeToBroadcast(topic: string, events: string | string[], handler: BroadcastHandler): () => void {
-  if (env.demoMode || env.configError) return () => {};
+function socketUrl(): string {
+  return env.socketOrigin ? `${env.socketOrigin}/chat` : "/chat";
+}
 
-  const eventList = Array.isArray(events) ? events : [events];
-  let disposed = false;
-  let cleanup: (() => void) | null = null;
+function invalidateChatEvent(qc: QueryClient, payload: ChatEventPayload | undefined, includeHeld = false): void {
+  const projectId = payload?.projectId;
+  const channel = payload?.channel;
+  if (projectId && channel) {
+    void qc.invalidateQueries({ queryKey: ["portal", "messages", projectId, channel] });
+  } else if (projectId) {
+    void qc.invalidateQueries({ queryKey: ["portal", "messages", projectId] });
+  } else {
+    void qc.invalidateQueries({ queryKey: ["portal", "messages"] });
+  }
+  if (includeHeld) {
+    void qc.invalidateQueries({ queryKey: ["portal", "held"] });
+  }
+  if (projectId) {
+    void qc.invalidateQueries({ queryKey: ["portal", "project", projectId] });
+  }
+  void qc.invalidateQueries({ queryKey: ["portal", "projects"] });
+}
 
-  void (async () => {
-    try {
-      await supabase.realtime.setAuth();
-      if (disposed) return;
-
-      const channel = supabase.channel(topic, { config: { private: true } });
-      for (const event of eventList) {
-        channel.on("broadcast", { event }, (msg) => {
-          handler(msg.payload);
-        });
-      }
-      channel.subscribe();
-
-      cleanup = () => {
-        void supabase.removeChannel(channel);
-      };
-    } catch (err) {
-      console.warn(`[Realtime] Failed to subscribe to ${topic}`, err);
+function attachSocketListeners(socket: Socket): void {
+  socket.on("connect", () => {
+    for (const [projectId, count] of joinedProjects.entries()) {
+      if (count > 0) socket.emit("chat:join", { projectId });
     }
-  })();
+  });
+
+  socket.on("message:new", (payload: ChatEventPayload) => {
+    if (attachedClient) invalidateChatEvent(attachedClient, payload);
+  });
+
+  socket.on("message:updated", (payload: ChatEventPayload) => {
+    if (attachedClient) invalidateChatEvent(attachedClient, payload);
+  });
+
+  socket.on("message:removed", (payload: ChatEventPayload) => {
+    if (attachedClient) invalidateChatEvent(attachedClient, payload);
+  });
+
+  socket.on("moderation:held", (payload: ChatEventPayload) => {
+    if (attachedClient) invalidateChatEvent(attachedClient, payload, true);
+  });
+
+  socket.on("moderation:resolved", (payload: ChatEventPayload) => {
+    if (attachedClient) invalidateChatEvent(attachedClient, payload, true);
+  });
+
+  socket.on("queue:changed", (payload: ChatEventPayload) => {
+    if (!attachedClient) return;
+    void attachedClient.invalidateQueries({ queryKey: ["portal", "projects"] });
+    if (payload?.projectId) {
+      void attachedClient.invalidateQueries({ queryKey: ["portal", "project", payload.projectId] });
+    }
+    if (payload?.queue === "disbursement") {
+      void attachedClient.invalidateQueries({ queryKey: ["portal", "disbursements"] });
+    }
+    void attachedClient.invalidateQueries({ queryKey: ["portal", "activity"] });
+  });
+
+  socket.on("project:updated", (payload: ChatEventPayload) => {
+    if (!attachedClient) return;
+    void attachedClient.invalidateQueries({ queryKey: ["portal", "projects"] });
+    if (payload?.id) {
+      void attachedClient.invalidateQueries({ queryKey: ["portal", "project", payload.id] });
+      void attachedClient.invalidateQueries({ queryKey: ["portal", "history", payload.id] });
+    }
+  });
+}
+
+function retainSocket(qc: QueryClient): () => void {
+  if (env.demoMode || env.configError || env.backendMode !== "rest") {
+    return () => {};
+  }
+  const token = getRestAccessToken();
+  if (!token) {
+    return () => {};
+  }
+
+  attachedClient = qc;
+  subscriberCount += 1;
+
+  if (!sharedSocket) {
+    sharedSocket = io(socketUrl(), {
+      auth: (cb) => cb({ token: getRestAccessToken() ?? "" }),
+      withCredentials: true,
+      transports: ["websocket", "polling"],
+      reconnectionAttempts: 5,
+    });
+    attachSocketListeners(sharedSocket);
+  }
 
   return () => {
-    disposed = true;
-    cleanup?.();
+    subscriberCount = Math.max(0, subscriberCount - 1);
+    if (subscriberCount === 0) {
+      disconnectPortalSocket();
+    }
   };
 }
 
-/**
- * Hook to stream messages for an open project thread.
- * Supports both unified thread UUIDs (matching Dolancer) and channel-scoped topics.
- */
-export function useThreadRealtime(projectId: string | null, channelType: "client" | "internal", threadId?: string | null) {
-  const queryClient = useQueryClient();
-
-  useEffect(() => {
-    if (!projectId || env.demoMode) return;
-
-    const topic = topics.thread(threadId ?? `${projectId}:${channelType}`);
-    return subscribeToBroadcast(topic, ["INSERT", "new_message"], () => {
-      void queryClient.invalidateQueries({ queryKey: ["portal", "messages", projectId, channelType] });
-    });
-  }, [projectId, channelType, threadId, queryClient]);
+export function disconnectPortalSocket(): void {
+  joinedProjects.clear();
+  if (sharedSocket) {
+    sharedSocket.disconnect();
+    sharedSocket = null;
+  }
+  attachedClient = null;
+  subscriberCount = 0;
 }
 
 /**
- * Hook to stream queue events for the moderation queue.
+ * Subscribe to real-time messages for an open project channel via Socket.IO `/chat`.
+ */
+export function useThreadRealtime(projectId: string | null) {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!projectId || env.demoMode || env.configError) return;
+    const release = retainSocket(queryClient);
+
+    const prevCount = joinedProjects.get(projectId) ?? 0;
+    joinedProjects.set(projectId, prevCount + 1);
+    if (prevCount === 0 && sharedSocket?.connected) {
+      sharedSocket.emit("chat:join", { projectId });
+    }
+
+    return () => {
+      const nextCount = Math.max(0, (joinedProjects.get(projectId) ?? 1) - 1);
+      if (nextCount === 0) {
+        joinedProjects.delete(projectId);
+        if (sharedSocket?.connected) {
+          sharedSocket.emit("chat:leave", { projectId });
+        }
+      } else {
+        joinedProjects.set(projectId, nextCount);
+      }
+      release();
+    };
+  }, [projectId, queryClient]);
+}
+
+/**
+ * Stream moderation queue updates (`moderation:held` / `moderation:resolved`).
  */
 export function useModerationRealtime() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (env.demoMode) return;
-
-    return subscribeToBroadcast(topics.moderation, ["held_message", "INSERT", "change"], () => {
-      void queryClient.invalidateQueries({ queryKey: ["portal", "held"] });
-      void queryClient.invalidateQueries({ queryKey: ["portal", "projects"] });
-    });
+    if (env.demoMode || env.configError) return;
+    return retainSocket(queryClient);
   }, [queryClient]);
 }
 
 /**
- * Hook to stream live project updates (status changes, doer assignments).
+ * Stream live project updates (status changes, doer assignments).
  */
 export function useProjectRealtime(projectId: string | null) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (!projectId || env.demoMode) return;
-
-    const topic = topics.project(projectId);
-    return subscribeToBroadcast(topic, ["change", "status_changed"], () => {
-      void queryClient.invalidateQueries({ queryKey: ["portal", "project", projectId] });
-      void queryClient.invalidateQueries({ queryKey: ["portal", "projects"] });
-      void queryClient.invalidateQueries({ queryKey: ["portal", "history", projectId] });
-    });
+    if (!projectId || env.demoMode || env.configError) return;
+    return retainSocket(queryClient);
   }, [projectId, queryClient]);
 }
 
 /**
- * Hook to stream operator notifications, matching Dolancer topic notifications:<userId>.
+ * Stream operator notification updates while signed in.
  */
 export function useNotificationsRealtime(userId: string | null) {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (!userId || env.demoMode) return;
-
-    return subscribeToBroadcast(topics.notifications(userId), ["new", "INSERT"], () => {
-      void queryClient.invalidateQueries({ queryKey: ["portal", "notifications"] });
-      void queryClient.invalidateQueries({ queryKey: ["portal", "activity"] });
-    });
+    if (!userId || env.demoMode || env.configError) return;
+    return retainSocket(queryClient);
   }, [userId, queryClient]);
 }
 
 /**
- * Hook to stream disbursement and stalled queue updates for QQD.
+ * Stream disbursement and stalled queue updates for QQD.
  */
 export function useDisbursementsRealtime() {
   const queryClient = useQueryClient();
 
   useEffect(() => {
-    if (env.demoMode) return;
-
-    const unsubDisb = subscribeToBroadcast(topics.disbursements, ["change", "INSERT"], () => {
-      void queryClient.invalidateQueries({ queryKey: ["portal", "disbursements"] });
-      void queryClient.invalidateQueries({ queryKey: ["portal", "ledger"] });
-    });
-    const unsubStalled = subscribeToBroadcast(topics.stalled, ["change", "INSERT"], () => {
-      void queryClient.invalidateQueries({ queryKey: ["portal", "projects"] });
-    });
-    return () => {
-      unsubDisb();
-      unsubStalled();
-    };
+    if (env.demoMode || env.configError) return;
+    return retainSocket(queryClient);
   }, [queryClient]);
 }

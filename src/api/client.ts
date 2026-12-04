@@ -1,14 +1,14 @@
 import { env } from "@/lib/env";
+import { clearRestTokens, getRestAccessToken, getRestRefreshToken, setRestTokens } from "@/lib/rest-auth";
 import { portalError } from "@/lib/user-error";
-import { supabase } from "@/lib/supabase";
 
 /**
- * The seam between screens and the backend.
+ * The seam between screens and the NestJS backend (`assignX-backend`).
  *
- * Every api function names the endpoint it stands for (PRD 18.5 paths) and passes a
- * demo implementation. In demo mode the demo store answers after a short, jittered
- * delay so loading states are real. With VITE_DEMO_MODE=false the call routes either
- * to VITE_API_BASE_URL or directly to the Supabase Edge Function `portal-api`.
+ * In demo mode the in-memory store answers after a short jittered delay. With
+ * `VITE_DEMO_MODE=false`, requests route to `VITE_API_BASE_URL` (e.g.
+ * `https://api.assignx.in/api/v1`) with Bearer auth, credentials, and a single-flight
+ * `/auth/refresh` mutex on 401.
  */
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -27,17 +27,19 @@ export interface CallOptions {
 
 export function resolvePortalUrl(path: string): string {
   if (/^https?:\/\//i.test(path)) return path;
-  if (env.apiBaseUrl) return `${env.apiBaseUrl}${path}`;
-  if (env.supabaseUrl && path.startsWith("/api/portal")) {
-    return `${env.supabaseUrl}/functions/v1/portal-api${path}`;
+  if (!env.apiBaseUrl) return path;
+  const base = env.apiBaseUrl;
+  // Strip duplicate `/api` or `/api/vN` prefix when VITE_API_BASE_URL already includes it (e.g. NestJS `downloadPath`).
+  if (/\/api\/v\d+$/i.test(base)) {
+    return `${base}${path.replace(/^\/api(\/v\d+)?(?=\/)/i, "")}`;
   }
-  return path;
+  if (/\/api$/i.test(base)) {
+    return `${base}${path.replace(/^\/api(?=\/)/i, "")}`;
+  }
+  return `${base}${path}`;
 }
 
-export async function buildPortalHeaders(extra?: Record<string, string>, skipContentType = false): Promise<Record<string, string>> {
-  const { data: sessionData } = await supabase.auth.getSession();
-  const token = sessionData.session?.access_token;
-
+export function buildPortalHeaders(extra?: Record<string, string>, skipContentType = false): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...extra,
@@ -45,13 +47,53 @@ export async function buildPortalHeaders(extra?: Record<string, string>, skipCon
   if (!skipContentType) {
     headers["Content-Type"] = "application/json";
   }
-  if (env.supabasePublishableKey) {
-    headers["apikey"] = env.supabasePublishableKey;
-  }
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
+
+  if (env.backendMode === "rest") {
+    const token = getRestAccessToken();
+    if (token) {
+      headers["Authorization"] = `Bearer ${token}`;
+    }
   }
   return headers;
+}
+
+let inflightRefresh: Promise<boolean> | null = null;
+
+/**
+ * Deduplicates concurrent 401 refreshes so parallel queries do not race token rotation.
+ */
+export async function refreshRestSession(): Promise<boolean> {
+  if (inflightRefresh) return inflightRefresh;
+  const refreshToken = getRestRefreshToken();
+  if (!refreshToken) return false;
+
+  inflightRefresh = (async () => {
+    try {
+      const res = await fetch(resolvePortalUrl("/api/auth/refresh"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ refreshToken }),
+      });
+      if (!res.ok) {
+        clearRestTokens();
+        return false;
+      }
+      const data = (await res.json()) as { accessToken?: string; refreshToken?: string };
+      if (!data.accessToken) {
+        clearRestTokens();
+        return false;
+      }
+      setRestTokens(data.accessToken, data.refreshToken);
+      return true;
+    } catch {
+      return false;
+    } finally {
+      inflightRefresh = null;
+    }
+  })();
+
+  return inflightRefresh;
 }
 
 export function newIdempotencyKey(prefix = "idem"): string {
@@ -75,24 +117,30 @@ export async function call<T>(
     return demo();
   }
 
-  try {
+  const performFetch = () => {
     const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
-    const headers = await buildPortalHeaders(opts.headers, isForm);
+    const headers = buildPortalHeaders(opts.headers, isForm);
     if (opts.idempotencyKey) {
       headers["Idempotency-Key"] = opts.idempotencyKey;
     }
-
-    const res = await fetch(resolvePortalUrl(endpoint.path), {
+    return fetch(resolvePortalUrl(endpoint.path), {
       method: endpoint.method,
       headers,
+      credentials: "include",
       body: isForm ? (opts.body as FormData) : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
+  };
+
+  try {
+    let res = await performFetch();
+    if (res.status === 401 && (await refreshRestSession())) {
+      res = await performFetch();
+    }
 
     if (!res.ok) {
-      const errJson = (await res.json().catch(() => null)) as { message?: string } | null;
-      throw portalError(
-        errJson?.message || `${endpoint.method} ${endpoint.path} failed with HTTP ${res.status}`,
-      );
+      const errJson = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
+      const msg = Array.isArray(errJson?.message) ? errJson.message.join(". ") : errJson?.message;
+      throw portalError(msg || `${endpoint.method} ${endpoint.path} failed with HTTP ${res.status}`);
     }
 
     if (res.status === 204) return undefined as T;

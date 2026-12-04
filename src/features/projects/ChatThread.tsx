@@ -30,8 +30,7 @@ const sendLimiter = createRateLimiter(20, 60_000);
 export function ChatThread({ project, channel, className }: { project: Project; channel: Channel; className?: string }) {
   const me = useMe();
   const { data, isLoading, error, refetch } = useMessages(project.id, channel);
-  const threadId = channel === "client" ? project.client_thread_id : project.internal_thread_id;
-  useThreadRealtime(project.id, channel, threadId);
+  useThreadRealtime(project.id);
   const listRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState("");
   const [files, setFiles] = useState<File[]>([]);

@@ -1,19 +1,24 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
-import type { Session } from "@supabase/supabase-js";
-import type { CategorySlug, Operator, Segment } from "@/types/domain";
+import type { Operator, Segment } from "@/types/domain";
 import { operators, DEMO_IDENTITY } from "@/demo/seed";
 import { env } from "@/lib/env";
-import { supabase } from "@/lib/supabase";
-import { resolvePortalUrl } from "@/api/client";
-import { CATEGORY_SLUGS } from "@/lib/config";
+import {
+  clearRestTokens,
+  extractRestUser,
+  getRestAccessToken,
+  getRestRefreshToken,
+  operatorFromRestUser,
+} from "@/lib/rest-auth";
+import { refreshRestSession, resolvePortalUrl } from "@/api/client";
+import { disconnectPortalSocket } from "@/lib/realtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { SessionContext } from "./session";
 
 /**
  * Who is signed in, and which segment they hold.
  *
- * Live mode: hydrated from Supabase Auth after email OTP + mandatory TOTP (aal2),
- * paired with JWT segment claims and optionally enriched from GET /api/portal/me.
+ * Live mode (`VITE_DEMO_MODE=false`): connects to NestJS `assignX-backend` via JWT/cookie
+ * session hydration (`/api/portal/me` falling back to `/api/auth/me`) and refresh.
  * Demo mode: the sign-in screen picks a segment stored in sessionStorage.
  */
 
@@ -28,36 +33,20 @@ function readStored(): Segment | null {
   }
 }
 
-function parseSegment(raw: unknown): Segment | null {
-  return raw === "qqd" || raw === "supervisor" || raw === "support" ? raw : null;
-}
-
-function operatorFromSession(session: Session, segment: Segment): Operator {
-  const user = session.user;
-  const meta = { ...(user.user_metadata ?? {}), ...(user.app_metadata ?? {}) } as Record<string, unknown>;
-  const rawCats = Array.isArray(meta.categories) ? meta.categories : [];
-  const categories = rawCats.filter((c): c is CategorySlug => typeof c === "string" && (CATEGORY_SLUGS as string[]).includes(c));
-  return {
-    id: user.id,
-    full_name: typeof meta.full_name === "string" && meta.full_name.trim() ? meta.full_name.trim() : user.email ?? "Portal operator",
-    email: user.email ?? "",
-    segment,
-    categories,
-    on_duty: typeof meta.on_duty === "boolean" ? meta.on_duty : true,
-    active_project_count: typeof meta.active_project_count === "number" ? meta.active_project_count : 0,
-    average_rating: typeof meta.average_rating === "number" ? meta.average_rating : null,
-    is_lead: Boolean(meta.is_lead),
-    joined_at: user.created_at ?? new Date().toISOString(),
-  };
+async function fetchRestMe(token: string | null): Promise<Response> {
+  const headers: Record<string, string> = { Accept: "application/json" };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  const portalRes = await fetch(resolvePortalUrl("/api/portal/me"), { headers, credentials: "include" }).catch(() => null);
+  if (portalRes && portalRes.ok) return portalRes;
+  return fetch(resolvePortalUrl("/api/auth/me"), { headers, credentials: "include" });
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [demoSegment, setDemoSegment] = useState<Segment | null>(() => (env.demoMode ? readStored() : null));
-  const [liveState, setLiveState] = useState<{ operator: Operator | null; segment: Segment | null; loading: boolean; needsMfa: boolean }>({
+  const [liveState, setLiveState] = useState<{ operator: Operator | null; segment: Segment | null; loading: boolean }>({
     operator: null,
     segment: null,
     loading: !env.demoMode && !env.configError,
-    needsMfa: false,
   });
 
   const queryClient = useQueryClient();
@@ -65,63 +54,36 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const hydrateLive = useCallback(async () => {
     if (env.demoMode || env.configError) return;
     try {
-      const { data: sessionRes, error: sessErr } = await supabase.auth.getSession();
-      if (sessErr || !sessionRes.session) {
-        setLiveState({ operator: null, segment: null, loading: false, needsMfa: false });
+      const token = getRestAccessToken();
+      if (!token && !getRestRefreshToken()) {
+        setLiveState({ operator: null, segment: null, loading: false });
         return;
       }
-
-      const session = sessionRes.session;
-      const { data: aalData } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-      if (aalData?.currentLevel !== "aal2") {
-        setLiveState({ operator: null, segment: null, loading: false, needsMfa: true });
+      let res = await fetchRestMe(token);
+      if (res.status === 401 && (await refreshRestSession())) {
+        res = await fetchRestMe(getRestAccessToken());
+      }
+      if (!res.ok) {
+        if (res.status === 401) clearRestTokens();
+        setLiveState({ operator: null, segment: null, loading: false });
         return;
       }
-
-      let liveOp: Operator | null = null;
-      const claimSegment = parseSegment(session.user.app_metadata?.segment ?? session.user.user_metadata?.segment);
-
-      // Try fetching authoritative operator profile when portal-api is live.
-      try {
-        const meUrl = resolvePortalUrl("/api/portal/me");
-        const headers: Record<string, string> = {
-          Accept: "application/json",
-          Authorization: `Bearer ${session.access_token}`,
-        };
-        if (env.supabasePublishableKey) headers["apikey"] = env.supabasePublishableKey;
-        const res = await fetch(meUrl, { headers });
-        if (res.ok) {
-          const data = (await res.json()) as Operator;
-          if (parseSegment(data?.segment)) liveOp = data;
-        }
-      } catch {
-        // Fallback to verified JWT claims below when Edge Function is not deployed yet.
-      }
-
-      if (!liveOp && claimSegment) {
-        liveOp = operatorFromSession(session, claimSegment);
-      }
-
+      const rawPayload = (await res.json()) as unknown;
+      const user = extractRestUser(rawPayload);
+      const liveOp = user ? operatorFromRestUser(user) : null;
       if (!liveOp) {
-        setLiveState({ operator: null, segment: null, loading: false, needsMfa: false });
+        setLiveState({ operator: null, segment: null, loading: false });
         return;
       }
-
-      setLiveState({ operator: liveOp, segment: liveOp.segment, loading: false, needsMfa: false });
+      setLiveState({ operator: liveOp, segment: liveOp.segment, loading: false });
     } catch {
-      setLiveState({ operator: null, segment: null, loading: false, needsMfa: false });
+      setLiveState({ operator: null, segment: null, loading: false });
     }
   }, []);
 
   useEffect(() => {
     if (env.demoMode || env.configError) return;
     void hydrateLive();
-    const { data: listener } = supabase.auth.onAuthStateChange(() => {
-      void hydrateLive();
-    });
-    return () => {
-      listener.subscription.unsubscribe();
-    };
   }, [hydrateLive]);
 
   const operator = useMemo(() => {
@@ -153,6 +115,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = useCallback(() => {
     queryClient.clear();
+    disconnectPortalSocket();
     try {
       sessionStorage.removeItem(STORAGE_KEY);
     } catch {
@@ -162,8 +125,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setDemoSegment(null);
       return;
     }
-    setLiveState({ operator: null, segment: null, loading: false, needsMfa: false });
-    void supabase.auth.signOut();
+    const refreshToken = getRestRefreshToken();
+    clearRestTokens();
+    setLiveState({ operator: null, segment: null, loading: false });
+    if (refreshToken) {
+      void fetch(resolvePortalUrl("/api/auth/logout"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ refreshToken }),
+      }).catch(() => undefined);
+    }
   }, [queryClient]);
 
   const value = useMemo(
@@ -171,12 +143,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       operator,
       segment,
       loading: env.demoMode ? false : liveState.loading,
-      needsMfa: env.demoMode ? false : liveState.needsMfa,
+      needsMfa: false,
       signIn,
       refreshSession: hydrateLive,
       signOut,
     }),
-    [operator, segment, liveState.loading, liveState.needsMfa, signIn, hydrateLive, signOut],
+    [operator, segment, liveState.loading, signIn, hydrateLive, signOut],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

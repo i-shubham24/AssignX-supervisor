@@ -1,6 +1,6 @@
 # Supervisor Portal: backend contract
 
-This is the handoff for the backend team. The portal is frontend-only today. Every screen talks to `src/api/portal.ts`, and each function there names the endpoint it stands for. In demo mode an in-memory store answers (`src/demo/db.ts`). With `VITE_DEMO_MODE=false` each call fails with "not connected yet" until you wire it.
+This is the handoff for the backend team. Every screen talks to `src/api/portal.ts`, and each function there names the endpoint it stands for. In demo mode an in-memory store answers (`src/demo/db.ts`). With `VITE_DEMO_MODE=false`, requests route directly to the team's NestJS backend (`VITE_API_BASE_URL`, e.g. `http://localhost:3000/api/v1`) and Socket.IO `/chat` gateway, with `src/api/rest-adapter.ts` translating already-live `assignX-backend` modules (`chat`, `moderation`, `notifications`). See [BACKEND-ALIGNMENT.md](BACKEND-ALIGNMENT.md) for current integration status across `assignX-backend`, `assign-X`, `Dolancer`, and `Dolancer-backend`.
 
 **How to use this file**
 1. Implement an endpoint so it returns the shapes in `src/types/domain.ts` (snake_case, PRD section 17 names).

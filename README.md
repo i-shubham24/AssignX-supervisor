@@ -8,12 +8,12 @@ npm run dev      # demo data at http://127.0.0.1:3200
 npm run verify   # typecheck, lint, scans, build: the release gate
 ```
 
-In demo mode the sign-in screen lets you pick a role, and buttons marked "Demo" play the client and doer side so you can walk a project from quote to payout.
+In demo mode the sign-in screen lets you pick a role, and buttons marked "Demo" play the client and doer side so you can walk a project from quote to payout. Live mode connects to the NestJS + Prisma + Socket.IO backend (`nitin612/assignX-backend`) via `VITE_API_BASE_URL`.
 
 | Script | What it does |
 | --- | --- |
 | `npm run dev` | Dev server on demo data |
-| `npm run dev:live` | Dev server against Supabase (fill `.env.local`) |
+| `npm run dev:live` | Dev server against live NestJS API (`VITE_API_BASE_URL` in `.env.local`) |
 | `npm run build` | Production build. Demo mode is off unless set |
 | `npm run build:demo` | Production build on demo data, with a warning banner |
 | `npm run check:security` | Blocks raw HTML, eval, auth in localStorage, string-built query filters, console.log |
@@ -24,10 +24,10 @@ In demo mode the sign-in screen lets you pick a role, and buttons marked "Demo" 
 
 ```
 src/
-  api/          portal.ts (one function per backend endpoint), hooks.ts (queries and actions)
+  api/          client.ts (REST seam), portal.ts (endpoints), rest-adapter.ts (NestJS DTO mapper), hooks.ts
   demo/         seed data and the in-memory store that behaves like the backend
   types/        domain.ts: the data contract
-  lib/          config, money, time, SLA, input safety, URL safety, env guard
+  lib/          config, money, time, SLA, input safety, URL safety, env guard, Socket.IO realtime
   components/   ui (buttons, fields, dialogs), portal (cards, tables, charts, pills)
   features/     one folder per area: overview, qqd, supervisor, support, projects, moderation
   layouts/      the signed-in shell
@@ -38,6 +38,6 @@ src/
 - Money is integer minor units. Doer payouts are always INR.
 - Clients see staff as "Coordinator" and doers as "[Discipline] Expert". Never names, codes or payouts.
 - No em dashes, no emojis, never the word escrow (`npm run check:copy`).
-- Only the publishable Supabase key may ship (`npm run check:secrets`).
+- No privileged keys, tokens, or payment secrets may ship in client env or bundle (`npm run check:secrets`).
 
-Docs: `docs/PLAN.md`, `docs/BACKEND-CONTRACT.md`, `docs/SECURITY.md`.
+Docs: `docs/PLAN.md`, `docs/BACKEND-CONTRACT.md`, `docs/BACKEND-ALIGNMENT.md`, `docs/SECURITY.md`.

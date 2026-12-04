@@ -51,7 +51,12 @@ export function AttachmentPreviewDialog({
       }
     } else if (!env.demoMode && item.id) {
       void resolveLiveAttachmentUrl(item.id, item.download_url).then((u) => {
-        if (active) setLiveUrl(u);
+        if (!active) {
+          if (u?.startsWith("blob:")) URL.revokeObjectURL(u);
+          return;
+        }
+        if (u?.startsWith("blob:")) urlToRevoke = u;
+        setLiveUrl(u);
       });
     }
 
