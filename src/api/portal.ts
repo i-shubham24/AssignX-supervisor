@@ -50,6 +50,7 @@ export const fetchActivity = () => call(GET("/api/portal/activity"), db.read.act
 export const fetchNotifications = (segment: Segment) =>
   call(GET("/api/portal/notifications"), () => db.read.notifications(segment), 120);
 export const fetchDisbursements = () => call(GET("/api/portal/queues/disbursement"), db.read.disbursements);
+export const fetchPayoutAttention = () => call(GET("/api/portal/payouts/attention"), db.read.payoutAttention);
 
 /* QQD --------------------------------------------------------------- */
 
@@ -69,12 +70,26 @@ export const executePayout = (projectDoerId: string, actor: string, idempotencyK
     body: { project_doer_id: projectDoerId },
     idempotencyKey: idempotencyKey ?? newIdempotencyKey("payout"),
   });
+export const paySupervisor = (projectId: string, actor: string, idempotencyKey?: string) =>
+  call(POST(`/api/portal/projects/${encodeURIComponent(projectId)}/pay-supervisor`), () => db.paySupervisor(projectId, actor), {
+    latency: 600,
+    body: { project_id: projectId },
+    idempotencyKey: idempotencyKey ?? newIdempotencyKey("payout-sup"),
+  });
 export const executeRefund = (refundId: string, actor: string, idempotencyKey?: string) =>
   call(POST(`/api/portal/refunds/${encodeURIComponent(refundId)}/execute`), () => db.executeRefund(refundId, actor), {
     latency: 600,
     body: { refund_id: refundId },
     idempotencyKey: idempotencyKey ?? newIdempotencyKey("refund"),
   });
+export const resolveStuckRefund = (refundId: string, wentThrough: boolean, razorpayRefundId: string | null, actor: string) =>
+  call(
+    POST(`/api/portal/refunds/${encodeURIComponent(refundId)}/resolve-stuck`),
+    () => db.resolveStuckRefund(refundId, wentThrough, razorpayRefundId, actor),
+    {
+      body: { went_through: wentThrough, razorpay_refund_id: razorpayRefundId },
+    },
+  );
 export const recordDocumentCheck = (caseId: string, patch: Pick<VerificationCase, "documents" | "payout_name_matches">, actor: string) =>
   call(PATCH(`/api/portal/doers/verification/${encodeURIComponent(caseId)}`), () => db.recordDocumentCheck(caseId, patch, actor), {
     body: patch,

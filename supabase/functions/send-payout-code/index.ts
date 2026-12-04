@@ -1,4 +1,4 @@
-import { preflightResponse, jsonResponse } from "../_shared/cors.ts";
+import { applyCors, preflightResponse, jsonResponse } from "../_shared/cors.ts";
 import { requireAuthenticatedUser } from "../_shared/admin.ts";
 
 /**
@@ -6,9 +6,11 @@ import { requireAuthenticatedUser } from "../_shared/admin.ts";
  * user's verified sign-in email (never editable profiles.whatsapp, mitigating the
  * payout hijack vector noted in Dolancer BACKEND-HANDOFF §7.1).
  */
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return preflightResponse();
-  if (req.method !== "POST") return jsonResponse({ error: "method not allowed" }, 405);
+Deno.serve(async (req) => applyCors(await handleSendPayoutCode(req), req));
+
+async function handleSendPayoutCode(req: Request): Promise<Response> {
+  if (req.method === "OPTIONS") return preflightResponse(req);
+  if (req.method !== "POST") return jsonResponse({ error: "method not allowed" }, 405, req);
 
   const auth = await requireAuthenticatedUser(req);
   if (auth instanceof Response) return auth;
@@ -66,4 +68,4 @@ Deno.serve(async (req) => {
   }
 
   return jsonResponse({ sent: true, channel: "verified_email" });
-});
+}

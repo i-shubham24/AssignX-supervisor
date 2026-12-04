@@ -4,7 +4,7 @@ import { Command } from "cmdk";
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowRight, FileText, LifeBuoy, Search, User } from "lucide-react";
 import { useUiStore } from "@/stores/useUiStore";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { NAV } from "@/routes/nav";
 import { useDoers, useProjects, useTickets } from "@/api/hooks";
 import { STATUS } from "@/lib/config";

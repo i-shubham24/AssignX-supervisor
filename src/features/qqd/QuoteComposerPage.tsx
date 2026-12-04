@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, CalendarClock, Eye, Paperclip, Send } from "lucide-react";
 import { useAction, useProject, useRateBands } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { CATEGORIES, FREE_REVISIONS, PLATFORM_SHARE_PERCENT, QUOTE_CURRENCY, QUOTE_NOTE_MAX, REVENUE_SPLIT, SLA, URGENCY } from "@/lib/config";
 import { formatDateTime, formatRelative, HOUR, hoursToLabel } from "@/lib/datetime";
 import { formatInr, formatMoney, parseMajorToMinor } from "@/lib/money";

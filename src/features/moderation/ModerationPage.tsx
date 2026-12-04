@@ -4,7 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { Check, ExternalLink, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
 import { useAction, useHeld, useProjects } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
 import { CategoryBadge, Code, Pill, SideTag } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";

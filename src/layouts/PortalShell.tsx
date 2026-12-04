@@ -8,7 +8,7 @@ import { Bell, LogOut, Menu, Settings, Moon, PanelLeftClose, PanelLeftOpen, Sear
 import { cn } from "@/lib/cn";
 import { NAV } from "@/routes/nav";
 import { SEGMENTS } from "@/lib/config";
-import { useMe, useSession } from "@/providers/SessionProvider";
+import { useMe, useSession } from "@/providers/session";
 import { useUiStore } from "@/stores/useUiStore";
 import { useBadges } from "@/features/shell/useBadges";
 import { useAction, useNotifications } from "@/api/hooks";

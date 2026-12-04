@@ -3,7 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { AlertTriangle, ArrowRight, CheckCircle2, Lock, ReceiptText, SendHorizontal } from "lucide-react";
 import { useAction, useOperators, useProjects, useTicket } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { ErrorState, KeyValue, Money, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
 import { Code, Pill, SideTag, StatusPill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";

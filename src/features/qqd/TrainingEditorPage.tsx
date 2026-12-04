@@ -4,7 +4,7 @@ import { Paperclip, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useAction, useTrainingModule } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { ErrorState, PageHeader, Panel, ProgressBar } from "@/components/portal/kit";
 import { Pill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, ShieldCheck } from "lucide-react";
-import { useSession } from "@/providers/SessionProvider";
+import { useSession } from "@/providers/session";
 import { env } from "@/lib/env";
 import { supabase } from "@/lib/supabase";
 import { SEGMENTS } from "@/lib/config";

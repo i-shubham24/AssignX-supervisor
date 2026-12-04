@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import { AlarmClock } from "lucide-react";
 import { useOperators, useProjects } from "@/api/hooks";
-import { PageHeader, Panel, useNow } from "@/components/portal/kit";
+import { PageHeader, Panel } from "@/components/portal/kit";
+import { useNow } from "@/lib/use-now";
 import { QueueTable } from "@/components/portal/QueueTable";
 import { Pill, StatusPill } from "@/components/portal/pills";
 import { ProjectCell } from "@/features/projects/cells";

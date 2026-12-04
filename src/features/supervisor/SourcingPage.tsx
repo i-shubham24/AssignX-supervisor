@@ -3,7 +3,7 @@ import { doerPoolLeft } from "@/lib/margin";
 import { Link } from "react-router-dom";
 import { ArrowRight, Clock, UserPlus, Users } from "lucide-react";
 import { useProjects } from "@/api/hooks";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, Money, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
 import { CategoryBadge, Code, Pill, UrgencyPill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";

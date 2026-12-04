@@ -223,6 +223,8 @@ export interface Project {
   unread_client: number;
   unread_internal: number;
   held_count: number;
+  client_thread_id?: string | null;
+  internal_thread_id?: string | null;
 }
 
 export interface Flag {
@@ -363,13 +365,64 @@ export interface DisbursementLine {
   provider_ref: string | null;
 }
 
+export interface SupervisorDisbursementLine {
+  supervisor_id: string;
+  name: string | null;
+  gross_inr: Minor;
+  fy_paid_before_inr: Minor;
+  tds_inr: Minor;
+  net_inr: Minor;
+  status: "queued" | "executing" | "paid" | "failed";
+  failure_reason: string | null;
+  provider_ref: string | null;
+  executed_at: string | null;
+}
+
 export interface DisbursementItem {
   project: Pick<Project, "id" | "code" | "title" | "category" | "quote_amount" | "quote_currency" | "quote_amount_inr" | "credits_applied_inr">;
   trigger: "client_approved" | "silent_release";
   triggered_at: string;
   lines: DisbursementLine[];
+  supervisor_line?: SupervisorDisbursementLine | null;
   margin_inr: Minor;
   reserve_inr: Minor;
+}
+
+export interface AttentionPayout {
+  id: string;
+  kind: "failed" | "stuck";
+  project_id: string;
+  project_code: string | null;
+  role: "doer" | "supervisor";
+  payee: string | null;
+  project_doer_id: string | null;
+  gross_inr: Minor;
+  tds_inr: Minor;
+  net_inr: Minor;
+  status: string;
+  reason: string | null;
+  attempts: number;
+  updated_at: string;
+}
+
+export interface AttentionRefund {
+  id: string;
+  kind: "failed" | "stuck";
+  project_id: string;
+  project_code: string | null;
+  amount_inr: Minor;
+  reason: string | null;
+  status: string;
+}
+
+export interface PayoutAttention {
+  payouts: AttentionPayout[];
+  refunds: AttentionRefund[];
+  reserves: {
+    held_inr: Minor;
+    released_inr: Minor;
+    next_release_at: string | null;
+  };
 }
 
 export interface RefundRequest {
@@ -390,7 +443,8 @@ export interface RefundRequest {
   /** Credits restored back to client balance alongside refund (FR-CR-005). */
   credits_restored_inr?: Minor;
   approved_at: string;
-  status: "awaiting_execution" | "executed" | "failed";
+  status: "awaiting_execution" | "executing" | "executed" | "failed";
+  failure_reason?: string | null;
   executed_by: string | null;
   executed_at: string | null;
 }

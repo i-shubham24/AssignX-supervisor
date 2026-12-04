@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { FolderKanban, LayoutGrid, Rows3 } from "lucide-react";
 import { useProjects } from "@/api/hooks";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { PageHeader, Panel, ProgressBar, SlaClock, Segmented } from "@/components/portal/kit";
 import { QueueTable } from "@/components/portal/QueueTable";
 import { StatusPill } from "@/components/portal/pills";

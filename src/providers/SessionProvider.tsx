@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import type { CategorySlug, Operator, Segment } from "@/types/domain";
 import { operators, DEMO_IDENTITY } from "@/demo/seed";
@@ -7,6 +7,7 @@ import { supabase } from "@/lib/supabase";
 import { resolvePortalUrl } from "@/api/client";
 import { CATEGORY_SLUGS } from "@/lib/config";
 import { useQueryClient } from "@tanstack/react-query";
+import { SessionContext } from "./session";
 
 /**
  * Who is signed in, and which segment they hold.
@@ -16,17 +17,6 @@ import { useQueryClient } from "@tanstack/react-query";
  * Demo mode: the sign-in screen picks a segment stored in sessionStorage.
  */
 
-interface SessionValue {
-  operator: Operator | null;
-  segment: Segment | null;
-  loading: boolean;
-  needsMfa: boolean;
-  signIn: (segment: Segment) => void;
-  refreshSession: () => Promise<void>;
-  signOut: () => void;
-}
-
-const SessionContext = createContext<SessionValue | null>(null);
 const STORAGE_KEY = "assignx.portal.demo-session";
 
 function readStored(): Segment | null {
@@ -189,17 +179,4 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [operator, segment, liveState.loading, liveState.needsMfa, signIn, hydrateLive, signOut],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
-}
-
-export function useSession(): SessionValue {
-  const ctx = useContext(SessionContext);
-  if (!ctx) throw new Error("useSession must be used inside SessionProvider");
-  return ctx;
-}
-
-/** For screens behind RequireSession: the operator is guaranteed. */
-export function useMe(): Operator & { segment: Segment } {
-  const { operator } = useSession();
-  if (!operator) throw new Error("useMe used outside a signed-in route");
-  return operator;
 }

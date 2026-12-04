@@ -59,13 +59,83 @@ const admin = readText("supabase/functions/_shared/admin.ts");
 expectIncludes("supabase/functions/_shared/admin.ts", admin, "requireStaffSession");
 expectIncludes("supabase/functions/_shared/admin.ts", admin, "aal2");
 
-readText("supabase/functions/portal-api/index.ts");
-readText("supabase/functions/portal-api/routes-read.ts");
-readText("supabase/functions/portal-api/routes-write.ts");
+expectIncludes("supabase/functions/_shared/cors.ts", cors, "PORTAL_APP_ORIGINS");
+expectIncludes("supabase/functions/_shared/cors.ts", cors, "preflightResponse");
+expectIncludes("supabase/functions/_shared/cors.ts", cors, "applyCors");
+
+const portalIndex = readText("supabase/functions/portal-api/index.ts");
+expectIncludes("supabase/functions/portal-api/index.ts", portalIndex, "applyCors");
+const routesRead = readText("supabase/functions/portal-api/routes-read.ts");
+const routesWrite = readText("supabase/functions/portal-api/routes-write.ts");
 
 const screenMsg = readText("supabase/functions/screen-message/index.ts");
 expectIncludes("supabase/functions/screen-message/index.ts", screenMsg, "FAIL_CLOSED");
 expectIncludes("supabase/functions/screen-message/index.ts", screenMsg, "800");
+expectIncludes("supabase/functions/screen-message/index.ts", screenMsg, "portal_check_rate_limit");
+
+const m0185 = readText("supabase/migrations/0185_portal_gaps_and_realtime.sql");
+for (const token of [
+  "portal_record_document_check",
+  "portal_assign_onboarding",
+  "portal_decide_verification",
+  "portal_decide_supervisor_application",
+  "portal_rate_bands",
+  "portal_rate_limits",
+  "portal_check_rate_limit",
+  "portal_handle_refund_webhook",
+  "messages_broadcast_moderation",
+  "razorpay_payouts_broadcast_disbursement",
+]) {
+  expectIncludes("supabase/migrations/0185_portal_gaps_and_realtime.sql", m0185, token, { caseInsensitive: true });
+}
+
+const refundWebhook = readText("supabase/functions/razorpay-refund-webhook/index.ts");
+expectIncludes("supabase/functions/razorpay-refund-webhook/index.ts", refundWebhook, "x-razorpay-signature");
+expectIncludes("supabase/functions/razorpay-refund-webhook/index.ts", refundWebhook, "portal_handle_refund_webhook");
+
+for (const token of [
+  "/api/portal/me",
+  "/api/portal/people",
+  "/api/portal/queues/",
+  "queue === \"quotes\"",
+  "queue === \"stalled\"",
+  "/api/portal/doers",
+  "\\/projects$",
+  "view === \"verification\"",
+  "/api/portal/tickets",
+  "/api/portal/refunds",
+  "/api/portal/training",
+  "/api/portal/supervisor-applications",
+  "/api/portal/workspace-logins",
+  "/api/portal/rate-reference",
+  "/api/portal/ledger",
+  "/api/portal/activity",
+  "/api/portal/notifications",
+  "/api/portal/payouts/attention",
+  "chargeback-evidence",
+  "/api/portal/me/preferences",
+]) {
+  expectIncludes("supabase/functions/portal-api/routes-read.ts", routesRead, token);
+}
+
+for (const token of [
+  "portal_check_rate_limit",
+  "doer-brief",
+  "doer_visible",
+  "/api/portal/workspace-logins",
+  "verification",
+  "portal_assign_onboarding",
+  "portal_decide_verification",
+  "portal_record_document_check",
+  "supervisor-applications",
+  "portal_decide_supervisor_application",
+  "/api/portal/training",
+  "lesson_questions",
+  "pay-supervisor",
+  "resolve-stuck",
+]) {
+  expectIncludes("supabase/functions/portal-api/routes-write.ts", routesWrite, token);
+}
 
 readText("supabase/functions/check-payout-account/index.ts");
 

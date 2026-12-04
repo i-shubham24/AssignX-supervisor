@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { LifeBuoy } from "lucide-react";
 import { useOperators, useTickets } from "@/api/hooks";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { PageHeader, Panel, Segmented, SlaClock } from "@/components/portal/kit";
 import { QueueTable } from "@/components/portal/QueueTable";
 import { Code, Pill } from "@/components/portal/pills";

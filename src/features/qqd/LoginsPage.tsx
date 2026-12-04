@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { KeyRound, Plus } from "lucide-react";
 import { useAction, useWorkspaceLogins } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { PageHeader, Panel, ProgressBar } from "@/components/portal/kit";
 import { QueueTable } from "@/components/portal/QueueTable";
 import { Code, Pill } from "@/components/portal/pills";

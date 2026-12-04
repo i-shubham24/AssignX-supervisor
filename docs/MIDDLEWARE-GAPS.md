@@ -282,22 +282,23 @@ Done: migration 0184, cron-middleware and portal-api changes.
   alerted when any payout fails, including failures RazorpayX reports later. A refund stuck
   mid-send can be cleared once QQD has checked Razorpay (`POST /api/portal/refunds/:id/resolve-stuck`).
 
-Not in this step: spending the reserve on an actual chargeback, and a portal screen for the
-retry queue (the endpoint and data are ready).
+Still open after step 12: spending the reserve on an actual chargeback (handled manually in Razorpay dashboard today).
 
 ## Build list complete
 
-All 12 steps are built. What still has to happen before real money and messages flow:
+All 12 steps plus migration 0185 parity fixes are built. What still has to happen before real money and messages flow:
 - **Deploy:** run `npm run sync:backend -- <assign-x> --write` on a branch of assign-x, review,
-  `supabase db push`, deploy the functions, and set the secrets and Vault values in
+  `supabase db push`, deploy the nine functions (`razorpay-refund-webhook` included), and set the
+  secrets (`PORTAL_APP_ORIGINS`, `RAZORPAY_WEBHOOK_SECRET`, etc.) and Vault values in
   `supabase/README.md`. Nothing here has run against a real database yet; every migration
   was syntax-checked only, so test on a staging project first.
 - **Product owner decisions:** the TDS rule (194J vs assign-x's 194-O + GST) and the supervisor
   rate; how doers are paid on a refunded project; milestones vs one payment; whether unspent
   doer share goes to the doers or AssignX.
 - **Ops:** Meta approval of the WhatsApp template; a virus scanner for uploads.
-- **Screens still to build:** Dolancer's client chat, the portal's supervisor payout button and
-  retry queue page, and the redesigned client app's wiring to `docs/CLIENT-API.md`.
+- **External app wiring still to finish:** Dolancer's client chat and the redesigned client app's
+  wiring to `docs/CLIENT-API.md` (portal screens for supervisor payouts and retry/attention queue
+  are now wired on `DisbursementPage`).
 
 ## Broken today
 
@@ -324,14 +325,8 @@ All 12 steps are built. What still has to happen before real money and messages 
 | 11 | **Done (2026-12-02).** **Exceptions**: flags with third-flag ticket, tickets module, refund recommendation, Razorpay refund applying the fault decision, credit notes | |
 | 12 | **Done (2026-12-02).** **Ops safeguards**: stalled monitor against the real time limits, 10% reserve and 90-day release, payout retry queue | |
 
-## Portal endpoints with no backend route yet
+## Portal endpoints (closed by migration 0185)
 
-All of these return 404 from `portal-api` today:
-
-- **Read:** doer detail and doer projects, training module.
-- **Return an empty list (stubs):** training, price guide, supervisor applications.
-- **Write:**
-  - Verification: document check, assign, decide.
-  - Training: create, edit, change state.
-  - Supervisor applications: checks, decide.
-  - Workspace logins.
+All previously missing portal-api routes are now implemented in `routes-read.ts` and `routes-write.ts`:
+- **Read:** queue partitions, project `margin_inr` / `held_count` / thread IDs, chat `attachments`, `chargeback-evidence` deliverables, `workspace-logins` metadata, transformed `/ledger` entries, doer stats/detail/projects (`doers[/:id[/projects]]`), verification queue (`doers?view=verification`), training (`training[/:id]`), `rate-reference` (`portal_rate_bands`), and `supervisor-applications`.
+- **Write:** verification document check / assign / decide (`0185`), training create / edit / state (`lessons` + `lesson_questions`), supervisor applications checks / decide, workspace logins minting, `doer-brief` attachment visibility, and DB-backed `20/min` chat rate limiting.

@@ -1,20 +1,22 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, ArrowRight, BadgeCheck, Flag, HandCoins, Link2, ShieldAlert } from "lucide-react";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { useActivity, useDisbursements, useHeld, useOperators, useProjects, useRefunds, useTickets, useVerification } from "@/api/hooks";
 import { formatRelative, HOUR } from "@/lib/datetime";
 import { SLA, TICKET_PRIORITY, TICKET_STATUS, URGENCY } from "@/lib/config";
 import { readSla } from "@/lib/sla";
 import { formatInr, sumMinor } from "@/lib/money";
-import { PageHeader, Panel, SlaClock, EmptyState, useNow } from "@/components/portal/kit";
+import { PageHeader, Panel, SlaClock, EmptyState } from "@/components/portal/kit";
+import { useNow } from "@/lib/use-now";
 import { Code, Pill, CategoryBadge } from "@/components/portal/pills";
 import { DotMatrix, SplitBar } from "@/components/portal/charts";
 import { Button } from "@/components/ui/button";
 import type { ActivityEvent } from "@/types/domain";
 import { isActive, isAssignmentQueue, isQc, isQuoteQueue, isSourcing, isUnderway, needsWorkingLink, openFlags } from "@/features/projects/queues";
 import { cn } from "@/lib/cn";
-import { DueChart, dueByHour, HeroCard, KpiStrip, ProjectCard, TodoList, type TodoItem } from "./widgets";
+import { dueByHour } from "./due-hours";
+import { DueChart, HeroCard, KpiStrip, ProjectCard, TodoList, type TodoItem } from "./widgets";
 
 export default function OverviewPage() {
   const me = useMe();

@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { useAction, useTraining } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { PageHeader, ProgressBar } from "@/components/portal/kit";
 import { CategoryBadge, Pill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";

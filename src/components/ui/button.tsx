@@ -58,5 +58,3 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
     </Comp>
   );
 });
-
-export { buttonVariants };

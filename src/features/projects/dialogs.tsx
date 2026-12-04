@@ -3,7 +3,7 @@ import { ImagePlus } from "lucide-react";
 import type { Project, ProjectDoer } from "@/types/domain";
 import { useAction } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";

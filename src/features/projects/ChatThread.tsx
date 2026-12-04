@@ -4,7 +4,7 @@ import { cn } from "@/lib/cn";
 import type { Channel, Message, Project } from "@/types/domain";
 import { EMPTY, useAction, useMessages } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { CATEGORIES, CLIENT_LABEL, MESSAGE_MAX, SLA } from "@/lib/config";
 import { formatDateTime, formatTime } from "@/lib/datetime";
 import { rememberSessionFile } from "@/lib/attachment-files";
@@ -30,7 +30,8 @@ const sendLimiter = createRateLimiter(20, 60_000);
 export function ChatThread({ project, channel, className }: { project: Project; channel: Channel; className?: string }) {
   const me = useMe();
   const { data, isLoading, error, refetch } = useMessages(project.id, channel);
-  useThreadRealtime(project.id, channel);
+  const threadId = channel === "client" ? project.client_thread_id : project.internal_thread_id;
+  useThreadRealtime(project.id, channel, threadId);
   const listRef = useRef<HTMLDivElement>(null);
   const [draft, setDraft] = useState("");
   const [files, setFiles] = useState<File[]>([]);

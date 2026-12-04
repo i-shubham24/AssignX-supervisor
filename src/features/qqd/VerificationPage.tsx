@@ -2,7 +2,7 @@ import { useState } from "react";
 import { BadgeCheck, Eye, FileText } from "lucide-react";
 import { useAction, useOperators, useVerification } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { AttachmentPreviewDialog, type PreviewTarget } from "@/components/portal/AttachmentPreviewDialog";
 import { EmptyState, PageHeader, Panel, Segmented } from "@/components/portal/kit";
 import { CategoryBadge, Code, Pill } from "@/components/portal/pills";

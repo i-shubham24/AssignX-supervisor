@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { Star, UserPlus } from "lucide-react";
 import { useAction, useOperators, useProjects } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, Money, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
 import { CategoryBadge, Code, Pill, UrgencyPill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";

@@ -1,4 +1,4 @@
-import { preflightResponse, jsonResponse } from "../_shared/cors.ts";
+import { applyCors, preflightResponse, jsonResponse } from "../_shared/cors.ts";
 import { requireAuthenticatedUser } from "../_shared/admin.ts";
 
 const RAZORPAY_BASE = "https://api.razorpay.com/v1";
@@ -7,9 +7,11 @@ const RAZORPAY_BASE = "https://api.razorpay.com/v1";
  * check-payout-account: Server-side account holder name validation for Dolancer
  * UPI VPAs and Bank Accounts (Dolancer BACKEND-HANDOFF §6).
  */
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return preflightResponse();
-  if (req.method !== "POST") return jsonResponse({ error: "method not allowed" }, 405);
+Deno.serve(async (req) => applyCors(await handleCheckPayout(req), req));
+
+async function handleCheckPayout(req: Request): Promise<Response> {
+  if (req.method === "OPTIONS") return preflightResponse(req);
+  if (req.method !== "POST") return jsonResponse({ error: "method not allowed" }, 405, req);
 
   const auth = await requireAuthenticatedUser(req);
   if (auth instanceof Response) return auth;
@@ -78,4 +80,4 @@ Deno.serve(async (req) => {
   }
 
   return jsonResponse({ holderName: results?.registered_name ?? "" });
-});
+}

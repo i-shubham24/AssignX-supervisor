@@ -1,5 +1,5 @@
 import Anthropic from "npm:@anthropic-ai/sdk";
-import { preflightResponse, jsonResponse } from "../_shared/cors.ts";
+import { applyCors, preflightResponse, jsonResponse } from "../_shared/cors.ts";
 import { requireAuthenticatedUser } from "../_shared/admin.ts";
 
 /**
@@ -124,9 +124,11 @@ async function screen(
   }
 }
 
-Deno.serve(async (req) => {
-  if (req.method === "OPTIONS") return preflightResponse();
-  if (req.method !== "POST") return jsonResponse({ message: "Method not allowed." }, 405);
+Deno.serve(async (req) => applyCors(await handleScreenMessage(req), req));
+
+async function handleScreenMessage(req: Request): Promise<Response> {
+  if (req.method === "OPTIONS") return preflightResponse(req);
+  if (req.method !== "POST") return jsonResponse({ message: "Method not allowed." }, 405, req);
 
   const auth = await requireAuthenticatedUser(req);
   if (auth instanceof Response) return auth;
@@ -134,6 +136,23 @@ Deno.serve(async (req) => {
   const role = String(auth.claims.assignx_role ?? "");
   if (role !== "user" && role !== "doer") {
     return jsonResponse({ message: "Staff post through the portal." }, 403);
+  }
+
+  const { data: rlData, error: rlErr } = await auth.admin.rpc("portal_check_rate_limit", {
+    p_key: `screen:${auth.user.id}`,
+    p_limit: 20,
+    p_window_seconds: 60,
+  });
+  if (rlErr) {
+    return jsonResponse({ message: "Could not send the message. Try again." }, 500);
+  }
+  const rl = (rlData ?? {}) as { allowed?: boolean; retry_after_seconds?: number };
+  if (rl.allowed === false) {
+    const retry = Math.max(1, Number(rl.retry_after_seconds ?? 60));
+    return new Response(
+      JSON.stringify({ message: "Too many messages right now. Wait a moment and try again.", retry_after_seconds: retry }),
+      { status: 429, headers: { "Content-Type": "application/json", "Retry-After": String(retry) } },
+    );
   }
 
   const raw = (await req.json().catch(() => ({}))) as { thread_id?: unknown; body?: unknown };
@@ -188,4 +207,4 @@ Deno.serve(async (req) => {
     },
     201,
   );
-});
+}

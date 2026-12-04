@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Search } from "lucide-react";
 import { EMPTY, useOperators, useProjects } from "@/api/hooks";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { PageHeader, Panel, Segmented, Money } from "@/components/portal/kit";
 import { QueueTable } from "@/components/portal/QueueTable";
 import { StatusPill } from "@/components/portal/pills";

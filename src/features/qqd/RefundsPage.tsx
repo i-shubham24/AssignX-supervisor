@@ -2,7 +2,7 @@ import { Download, ReceiptText } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAction, useRefunds } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, KeyValue, Money, PageHeader, Panel } from "@/components/portal/kit";
 import { CategoryBadge, Code, Pill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";

@@ -3,7 +3,7 @@ import { useParams } from "react-router-dom";
 import { AlertTriangle, Ban, CheckCircle2, ShieldAlert, Star } from "lucide-react";
 import { useAction, useDoer, useDoerProjects } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { ErrorState, KeyValue, PageHeader, Panel } from "@/components/portal/kit";
 import { QueueTable } from "@/components/portal/QueueTable";
 import { CategoryBadge, Code, Pill, StatusPill } from "@/components/portal/pills";

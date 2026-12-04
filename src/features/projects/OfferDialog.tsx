@@ -3,7 +3,7 @@ import { AlertTriangle, Search, Star, UserCheck } from "lucide-react";
 import type { CategorySlug, Doer, Project } from "@/types/domain";
 import { useAction, useDoers, useTraining } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { CATEGORIES, CATEGORY_SLUGS, DOER_CONCURRENCY_CAP, REVENUE_SPLIT } from "@/lib/config";
 import { doerPoolLeft } from "@/lib/margin";
 import { detectBriefPii } from "@/lib/input-safety";

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Sun, Moon, Laptop } from "lucide-react";
 import { useAction, usePreferences } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { useUiStore } from "@/stores/useUiStore";
 import { KeyValue, PageHeader, Panel } from "@/components/portal/kit";
 import { CategoryBadge } from "@/components/portal/pills";

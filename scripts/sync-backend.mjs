@@ -29,7 +29,7 @@ if (!existsSync(join(target, "migrations"))) {
 }
 
 /** Portal-owned functions. Shared helpers go to a namespaced folder so they can't clash. */
-const FUNCTIONS = ["portal-api", "cron-middleware", "screen-message", "check-payout-account", "send-payout-code", "client-checkout", "client-files", "portal-notify"];
+const FUNCTIONS = ["portal-api", "cron-middleware", "screen-message", "check-payout-account", "send-payout-code", "client-checkout", "client-files", "portal-notify", "razorpay-refund-webhook"];
 
 function* files(dir) {
   for (const entry of readdirSync(dir)) {

@@ -56,9 +56,11 @@ Money is integer minor units. Fields ending `_inr` are INR paise. `quote_amount`
 | `fetchProjectHistory` | `GET /api/portal/projects/:id/history` | Scoped | Every action on the project |
 | `decideLiability` | `POST /api/portal/refunds/:id/liability` | Supervisor | Built (0183). `liability_decision`, `reason`, `partial_payout_inr`. Applied to each doer's payout |
 | `executePayout` | `POST /api/portal/payouts/:projectDoerId/execute` | QQD | Built (0181). After approval or silent release. PAN, payout method and block checks, cumulative financial-year 194J TDS, then a RazorpayX transfer. Returns gross, TDS, net and status; a failure (502) stays queued to retry with the same amounts |
-| `paySupervisor` | `POST /api/portal/projects/:id/pay-supervisor` | QQD | Built (0181). The supervisor's 33% share, same checks and TDS (own rate setting). No portal button yet |
+| `paySupervisor` | `POST /api/portal/projects/:id/pay-supervisor` | QQD | Built (0181). The supervisor's 33% share, same checks and TDS (own rate setting); wired on DisbursementPage |
 | `fetchDisbursements` | `GET /api/portal/queues/disbursement` | QQD | Built (0181 `portal_disbursement_queue`). Lines per doer with gross, year-to-date, TDS, net and status, plus `supervisor_line`, margin and reserve |
+| `fetchPayoutAttention` | `GET /api/portal/payouts/attention` | QQD | Built (0184 `portal_money_attention`). Failed payouts, payouts/refunds stuck mid-send, and reserve totals |
 | `executeRefund` | `POST /api/portal/refunds/:id/execute` | QQD | Built (0183). Needs the fault decision; refunds through Razorpay, returns credits, issues a credit note; 504 when Razorpay doesn't answer (check before retrying) |
+| `resolveStuckRefund` | `POST /api/portal/refunds/:id/resolve-stuck` | QQD | Built (0184 `portal_resolve_stuck_refund`). Confirms whether a mid-send refund settled (`rfnd_...`) or returns it to the queue |
 | `recordDocumentCheck`, `assignOnboarding`, `decideVerification` | `/api/portal/doers/verification/:id[...]` | QQD, Supervisor (assigned) | |
 | `createModule`, `setModuleState` | `POST/PATCH /api/portal/training[/:id]` | QQD | |
 | `replyTicket` | `POST /api/portal/tickets/:id/entries` | Support, QQD | Built (0183). `body`, `internal`. Internal notes never reach the requester |

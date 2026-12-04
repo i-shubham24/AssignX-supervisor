@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
 import { AlertTriangle, ArrowLeft, Clock, RotateCw } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatMoney, type Currency } from "@/lib/money";
 import { readSla, readDeadline, type SlaReading } from "@/lib/sla";
+import { useNow } from "@/lib/use-now";
 import { Button } from "@/components/ui/button";
 import { toUserError } from "@/lib/user-error";
 
@@ -208,17 +208,6 @@ export function Money({ amount, currency = "INR", className, precise }: { amount
 }
 
 /* SLA clock ------------------------------------------------------------ */
-
-function useNow(intervalMs = 30_000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const t = setInterval(() => setNow(Date.now()), intervalMs);
-    return () => clearInterval(t);
-  }, [intervalMs]);
-  return now;
-}
-
-export { useNow };
 
 const SLA_STYLE: Record<SlaReading["state"], string> = {
   ok: "bg-neutral-bg text-neutral-ink",

@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import { EMPTY, useApplications, useDisbursements, useHeld, useProjects, useRefunds, useTickets, useVerification } from "@/api/hooks";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import type { BadgeKey } from "@/routes/nav";
 import { SLA, TICKET_STATUS } from "@/lib/config";
 import { readSla } from "@/lib/sla";
 import { isQuoteQueue, isAssignmentQueue, isSourcing, isActive, isQc, stalledReason } from "@/features/projects/queues";
-import { useNow } from "@/components/portal/kit";
+import { useNow } from "@/lib/use-now";
 
 export interface Badge {
   count: number;

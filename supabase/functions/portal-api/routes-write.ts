@@ -1,6 +1,6 @@
 import { assertProjectScope, assertSegment, checkIdempotency, projectIdForMessage, saveIdempotency, type StaffContext } from "../_shared/admin.ts";
-import { toDbCategory } from "../_shared/categories.ts";
-import { checkUpload } from "../_shared/files.ts";
+import { toDbCategory, toPortalCategories } from "../_shared/categories.ts";
+import { checkUpload, type FileCheck } from "../_shared/files.ts";
 import { createPayout, razorpayxConfigured, refundPayment } from "../_shared/razorpayx.ts";
 import { cleanQc, qcComplete } from "../_shared/qc.ts";
 import { jsonResponse } from "../_shared/cors.ts";
@@ -11,6 +11,8 @@ async function readBody(req: Request): Promise<Record<string, unknown>> {
     const form = await req.formData();
     const out: Record<string, unknown> = {};
     for (const [k, v] of form.entries()) out[k] = v;
+    const files = form.getAll("files");
+    if (files.length) out.files = files;
     return out;
   }
   return ((await req.json().catch(() => ({}))) ?? {}) as Record<string, unknown>;
@@ -232,19 +234,69 @@ export async function handleWriteRoute(ctx: StaffContext, method: string, path: 
       return jsonResponse({ message: "The supervisor is the coordinator now. Message them instead." }, 409);
     }
     const text = typeof body.body === "string" ? body.body.trim() : "";
-    if (!text) return jsonResponse({ message: "Write a message first." }, 400);
+    const rawFiles = Array.isArray(body.files) ? body.files.filter((x): x is File => x instanceof File) : [];
+    if (rawFiles.length > 5) return jsonResponse({ message: "Attach up to 5 files per message." }, 400);
+    if (!text && rawFiles.length === 0) return jsonResponse({ message: "Write a message first." }, 400);
     if (text.length > 4000) return jsonResponse({ message: "Messages are limited to 4000 characters." }, 400);
+
+    const { data: rlData, error: rlErr } = await ctx.admin.rpc("portal_check_rate_limit", {
+      p_key: `chat:${ctx.user.id}`,
+      p_limit: 20,
+      p_window_seconds: 60,
+    });
+    if (rlErr) return jsonResponse({ message: "Could not send the message. Try again." }, 500);
+    const rl = (rlData ?? {}) as { allowed?: boolean; retry_after_seconds?: number };
+    if (rl.allowed === false) {
+      const retry = Math.max(1, Number(rl.retry_after_seconds ?? 60));
+      return new Response(
+        JSON.stringify({ message: "Too many messages right now. Wait a moment and try again.", retry_after_seconds: retry }),
+        { status: 429, headers: { "Content-Type": "application/json", "Retry-After": String(retry) } },
+      );
+    }
+
+    const checkedFiles: Extract<FileCheck, { ok: true }>[] = [];
+    for (const f of rawFiles) {
+      const checked = await checkUpload(f);
+      if (!checked.ok) return jsonResponse({ message: checked.message }, checked.status);
+      checkedFiles.push(checked);
+    }
+
     const { data: thread } = await ctx.admin.from("threads").select("id").eq("project_id", projectId).eq("kind", channel).maybeSingle();
     if (!thread) return jsonResponse({ message: "Thread not found." }, 404);
     const { data: msg, error } = await ctx.admin.rpc("submit_screened_message", {
       p_thread: (thread as { id: string }).id,
       p_author: ctx.user.id,
-      p_body: text,
+      p_body: text || `Attachment: ${checkedFiles.map((f) => f.filename).join(", ")}`,
       p_state: "delivered",
       p_held_reason: null,
       p_screen_note: null,
     });
     if (error) return jsonResponse({ message: "Could not send the message. Try again." }, 500);
+
+    const msgId = (msg as { id?: string } | null)?.id ?? null;
+    if (msgId && checkedFiles.length) {
+      for (const file of checkedFiles) {
+        const objectPath = `${projectId}/${crypto.randomUUID()}${file.extension}`;
+        const { error: upErr } = await ctx.admin.storage.from("portal-files").upload(objectPath, file.bytes, {
+          contentType: file.mimeType,
+          upsert: false,
+        });
+        if (upErr) return jsonResponse({ message: "The attachment could not be stored. Try again." }, 500);
+        const { error: insErr } = await ctx.admin.from("project_files").insert({
+          project_id: projectId,
+          kind: "chat",
+          object_path: objectPath,
+          filename: file.filename,
+          mime_type: file.mimeType,
+          size_bytes: file.bytes.byteLength,
+          uploaded_by: ctx.user.id,
+          scan_status: "clean",
+          client_visible: channel === "user_supervisor",
+          message_id: msgId,
+        });
+        if (insErr) return jsonResponse({ message: "The attachment could not be recorded." }, 500);
+      }
+    }
     return jsonResponse(msg, 201);
   }
 
@@ -258,6 +310,17 @@ export async function handleWriteRoute(ctx: StaffContext, method: string, path: 
     const brief = typeof body.doer_brief === "string" ? body.doer_brief.trim().slice(0, 8000) : null;
     const { error } = await ctx.admin.from("projects").update({ doer_brief: brief, updated_at: new Date().toISOString() }).eq("id", projectId);
     if (error) return jsonResponse({ message: error.message }, 500);
+    if (body.attachment_visibility && typeof body.attachment_visibility === "object" && !Array.isArray(body.attachment_visibility)) {
+      const entries = Object.entries(body.attachment_visibility as Record<string, unknown>);
+      for (const [attId, visible] of entries) {
+        if (typeof visible !== "boolean") continue;
+        await ctx.admin
+          .from("submission_attachments")
+          .update({ doer_visible: visible })
+          .eq("project_id", projectId)
+          .eq("id", attId);
+      }
+    }
     return jsonResponse({ ok: true });
   }
 
@@ -787,6 +850,277 @@ export async function handleWriteRoute(ctx: StaffContext, method: string, path: 
     const { error } = await ctx.admin.from("portal_operator_preferences").upsert(row);
     if (error) return jsonResponse({ message: "Your settings could not be saved. Try again." }, 500);
     return jsonResponse(row);
+  }
+
+  if (method === "POST" && path === "/api/portal/workspace-logins") {
+    const denied = assertSegment(ctx, "qqd");
+    if (denied) return denied;
+    const count = Math.trunc(Number(body.count ?? 0));
+    if (!Number.isFinite(count) || count < 1 || count > 50) {
+      return jsonResponse({ message: "Add between 1 and 50 logins at a time." }, 400);
+    }
+    const { data: existing } = await ctx.admin.from("workspace_logins").select("login");
+    let maxNum = 0;
+    for (const row of (existing ?? []) as { login: string }[]) {
+      const m = row.login.match(/^expert-(\d+)@workspace\.assignx\.in$/i);
+      if (m) maxNum = Math.max(maxNum, Number.parseInt(m[1]!, 10));
+    }
+    const toInsert = Array.from({ length: count }, (_, idx) => ({
+      login: `expert-${String(maxNum + idx + 1).padStart(2, "0")}@workspace.assignx.in`,
+    }));
+    const { error } = await ctx.admin.from("workspace_logins").insert(toInsert);
+    if (error) return jsonResponse({ message: "Could not add workspace logins. Try again." }, 500);
+    return jsonResponse({ created: toInsert.map((x) => x.login) }, 201);
+  }
+
+  const verAssignMatch = path.match(/^\/api\/portal\/doers\/verification\/([^/]+)\/assign$/);
+  if (method === "POST" && verAssignMatch) {
+    const denied = assertSegment(ctx, "qqd");
+    if (denied) return denied;
+    const caseId = decodeURIComponent(verAssignMatch[1]!);
+    const supervisorId = typeof body.supervisor_id === "string" ? body.supervisor_id.trim() : "";
+    if (!supervisorId) return jsonResponse({ message: "Choose a supervisor." }, 400);
+    const { data, error } = await ctx.admin.rpc("portal_assign_onboarding", {
+      p_kyc: caseId,
+      p_actor: ctx.user.id,
+      p_supervisor: supervisorId,
+    });
+    if (error) return rpcError(error, "Could not assign onboarding call.");
+    return jsonResponse(data);
+  }
+
+  const verDecideMatch = path.match(/^\/api\/portal\/doers\/verification\/([^/]+)\/decide$/);
+  if (method === "POST" && verDecideMatch) {
+    const denied = assertSegment(ctx, "qqd", "supervisor");
+    if (denied) return denied;
+    const caseId = decodeURIComponent(verDecideMatch[1]!);
+    const { data, error } = await ctx.admin.rpc("portal_decide_verification", {
+      p_kyc: caseId,
+      p_actor: ctx.user.id,
+      p_segment: ctx.segment,
+      p_approve: Boolean(body.approve),
+      p_reason: typeof body.reason === "string" ? body.reason.trim() : "",
+    });
+    if (error) return rpcError(error, "Could not record verification decision.");
+    return jsonResponse(data);
+  }
+
+  const verDocMatch = path.match(/^\/api\/portal\/doers\/verification\/([^/]+)$/);
+  if (method === "PATCH" && verDocMatch) {
+    const denied = assertSegment(ctx, "qqd");
+    if (denied) return denied;
+    const caseId = decodeURIComponent(verDocMatch[1]!);
+    const docs = Array.isArray(body.documents) ? (body.documents as { kind?: string; legible?: boolean | null; name_matches?: boolean | null }[]) : [];
+    const pan = docs.find((d) => d.kind === "pan");
+    const photo = docs.find((d) => d.kind === "photo_id");
+    const { data, error } = await ctx.admin.rpc("portal_record_document_check", {
+      p_kyc: caseId,
+      p_actor: ctx.user.id,
+      p_pan_legible: typeof pan?.legible === "boolean" ? pan.legible : null,
+      p_pan_name_matches: typeof pan?.name_matches === "boolean" ? pan.name_matches : null,
+      p_photo_legible: typeof photo?.legible === "boolean" ? photo.legible : null,
+      p_photo_name_matches: typeof photo?.name_matches === "boolean" ? photo.name_matches : null,
+      p_payout_name_matches: typeof body.payout_name_matches === "boolean" ? body.payout_name_matches : null,
+    });
+    if (error) return rpcError(error, "Could not update document checks.");
+    return jsonResponse(data);
+  }
+
+  const supAppDecideMatch = path.match(/^\/api\/portal\/supervisor-applications\/([^/]+)\/decide$/);
+  if (method === "POST" && supAppDecideMatch) {
+    const denied = assertSegment(ctx, "qqd");
+    if (denied) return denied;
+    const appId = decodeURIComponent(supAppDecideMatch[1]!);
+    const { data, error } = await ctx.admin.rpc("portal_decide_supervisor_application", {
+      p_app: appId,
+      p_actor: ctx.user.id,
+      p_approve: Boolean(body.approve),
+      p_reason: typeof body.reason === "string" ? body.reason.trim() : "",
+    });
+    if (error) return rpcError(error, "Could not decide supervisor application.");
+    return jsonResponse(data);
+  }
+
+  const supAppCheckMatch = path.match(/^\/api\/portal\/supervisor-applications\/([^/]+)$/);
+  if (method === "PATCH" && supAppCheckMatch) {
+    const denied = assertSegment(ctx, "qqd");
+    if (denied) return denied;
+    const appId = decodeURIComponent(supAppCheckMatch[1]!);
+    const { data, error } = await ctx.admin
+      .from("supervisor_applications")
+      .update({
+        id_checked: Boolean(body.id_checked),
+        interview_done: Boolean(body.interview_done),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", appId)
+      .eq("status", "pending")
+      .select("id")
+      .maybeSingle();
+    if (error) return jsonResponse({ message: error.message }, 500);
+    if (!data) return jsonResponse({ message: "This application can't be changed." }, 409);
+    return jsonResponse({ ok: true });
+  }
+
+  if (method === "POST" && path === "/api/portal/training") {
+    const denied = assertSegment(ctx, "qqd");
+    if (denied) return denied;
+    const title = typeof body.title === "string" ? body.title.trim().slice(0, 120) : "";
+    if (title.length < 4) return jsonResponse({ message: "Give the module a title." }, 400);
+    const description = typeof body.description === "string" ? body.description.trim().slice(0, 500) : "";
+    const audience = body.audience === "supervisor" ? "supervisor" : body.audience === "both" ? "all" : "doer";
+    const categories = Array.isArray(body.categories)
+      ? body.categories.map((c) => toDbCategory(c)).filter((c): c is NonNullable<typeof c> => Boolean(c))
+      : [];
+    const { data: inserted, error } = await ctx.admin
+      .from("lessons")
+      .insert({
+        title,
+        description,
+        body: "",
+        audience,
+        categories,
+        published: false,
+        archived: false,
+        has_assessment: Boolean(body.has_assessment),
+      })
+      .select("id, title, description, body, audience, categories, published, archived, has_assessment, video_url, files, updated_at")
+      .single();
+    if (error || !inserted) return jsonResponse({ message: "Could not create the module." }, 500);
+    const r = inserted as {
+      id: string;
+      title: string;
+      description: string | null;
+      body: string;
+      audience: string;
+      categories: string[] | null;
+      has_assessment: boolean | null;
+      video_url: string | null;
+      files: string[] | null;
+      updated_at: string;
+    };
+    return jsonResponse(
+      {
+        id: r.id,
+        title: r.title,
+        description: r.description ?? "",
+        body: r.body,
+        audience: r.audience === "all" ? "both" : r.audience === "supervisor" ? "supervisor" : "doer",
+        categories: toPortalCategories(r.categories),
+        state: "draft",
+        has_assessment: Boolean(r.has_assessment),
+        video_url: r.video_url ?? null,
+        files: r.files ?? [],
+        questions: [],
+        completions: 0,
+        completion_rate: 0,
+        completion_by_category: {},
+        updated_at: r.updated_at,
+      },
+      201,
+    );
+  }
+
+  const trainingContentMatch = path.match(/^\/api\/portal\/training\/([^/]+)\/content$/);
+  if (method === "PATCH" && trainingContentMatch) {
+    const denied = assertSegment(ctx, "qqd");
+    if (denied) return denied;
+    const lessonId = decodeURIComponent(trainingContentMatch[1]!);
+    const title = typeof body.title === "string" ? body.title.trim().slice(0, 120) : "";
+    if (title.length < 4) return jsonResponse({ message: "Give the module a title." }, 400);
+    const description = typeof body.description === "string" ? body.description.trim().slice(0, 500) : "";
+    const lessonBody = typeof body.body === "string" ? body.body.slice(0, 20000) : "";
+
+    let videoUrl: string | null = null;
+    if (typeof body.video_url === "string" && body.video_url.trim()) {
+      let parsed: URL;
+      try {
+        parsed = new URL(body.video_url.trim());
+      } catch {
+        return jsonResponse({ message: "Enter the full video link, starting with https://" }, 400);
+      }
+      const host = parsed.hostname.toLowerCase();
+      const allowedHosts = ["youtube.com", "youtu.be", "vimeo.com", "loom.com"];
+      if (parsed.protocol !== "https:" || !allowedHosts.some((h) => host === h || host.endsWith(`.${h}`))) {
+        return jsonResponse({ message: "Use a YouTube, Vimeo or Loom link." }, 400);
+      }
+      videoUrl = parsed.toString();
+    }
+
+    const rawQuestions = Array.isArray(body.questions)
+      ? (body.questions as { prompt?: unknown; options?: unknown; answer?: unknown }[])
+      : [];
+    const cleanQuestions: { lesson_id: string; prompt: string; options: string[]; correct_index: number; sort_order: number }[] = [];
+    for (let i = 0; i < rawQuestions.length; i += 1) {
+      const q = rawQuestions[i]!;
+      const prompt = typeof q.prompt === "string" ? q.prompt.trim().slice(0, 300) : "";
+      const options = Array.isArray(q.options)
+        ? q.options.map((o) => (typeof o === "string" ? o.trim().slice(0, 200) : "")).filter(Boolean).slice(0, 5)
+        : [];
+      const answer = typeof q.answer === "number" ? Math.trunc(q.answer) : -1;
+      if (!prompt) return jsonResponse({ message: `Question ${i + 1} needs a question.` }, 400);
+      if (options.length < 2) return jsonResponse({ message: `Question ${i + 1} needs at least two answers.` }, 400);
+      if (answer < 0 || answer >= options.length) return jsonResponse({ message: `Pick the right answer for question ${i + 1}.` }, 400);
+      cleanQuestions.push({ lesson_id: lessonId, prompt, options, correct_index: answer + 1, sort_order: i });
+    }
+
+    const audience = body.audience === "supervisor" ? "supervisor" : body.audience === "both" ? "all" : "doer";
+    const categories = Array.isArray(body.categories)
+      ? body.categories.map((c) => toDbCategory(c)).filter((c): c is NonNullable<typeof c> => Boolean(c))
+      : [];
+    const files = Array.isArray(body.files)
+      ? body.files.map((f) => (typeof f === "string" ? f.trim().slice(0, 200) : "")).filter(Boolean).slice(0, 10)
+      : [];
+
+    const { data: updated, error: upErr } = await ctx.admin
+      .from("lessons")
+      .update({
+        title,
+        description,
+        body: lessonBody,
+        audience,
+        categories,
+        video_url: videoUrl,
+        files,
+        has_assessment: cleanQuestions.length > 0,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", lessonId)
+      .select("id")
+      .maybeSingle();
+    if (upErr) return jsonResponse({ message: upErr.message }, 500);
+    if (!updated) return jsonResponse({ message: "That module was not found." }, 404);
+
+    await ctx.admin.from("lesson_questions").delete().eq("lesson_id", lessonId);
+    if (cleanQuestions.length) {
+      const { error: qErr } = await ctx.admin.from("lesson_questions").insert(cleanQuestions);
+      if (qErr) return jsonResponse({ message: "Saved content, but quiz questions failed to save." }, 500);
+    }
+    return jsonResponse({ ok: true });
+  }
+
+  const trainingStateMatch = path.match(/^\/api\/portal\/training\/([^/]+)$/);
+  if (method === "PATCH" && trainingStateMatch) {
+    const denied = assertSegment(ctx, "qqd");
+    if (denied) return denied;
+    const lessonId = decodeURIComponent(trainingStateMatch[1]!);
+    const nextState = body.state;
+    if (nextState !== "draft" && nextState !== "published" && nextState !== "archived") {
+      return jsonResponse({ message: "Choose draft, published or archived." }, 400);
+    }
+    const { data: updated, error } = await ctx.admin
+      .from("lessons")
+      .update({
+        published: nextState === "published",
+        archived: nextState === "archived",
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", lessonId)
+      .select("id")
+      .maybeSingle();
+    if (error) return jsonResponse({ message: error.message }, 500);
+    if (!updated) return jsonResponse({ message: "That module was not found." }, 404);
+    return jsonResponse({ ok: true });
   }
 
   if (method === "POST" && path === "/api/portal/notifications/read") {

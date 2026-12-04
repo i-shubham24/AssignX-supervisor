@@ -7,7 +7,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { CheckCircle2, Eye, FileCheck2, Paperclip, Plus, RotateCcw, Send, ShieldCheck, Trash2, Upload, X } from "lucide-react";
 import { useAction, useProject } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { CATEGORIES, QC_CHECKLISTS, SLA } from "@/lib/config";
 import { formatRelative } from "@/lib/datetime";
 import { cn } from "@/lib/cn";

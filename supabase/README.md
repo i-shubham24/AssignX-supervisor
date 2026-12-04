@@ -15,6 +15,7 @@ This folder contains the unified database migration and Edge Functions connectin
 - [screen-message](file:///d:/AssignX%20Supervisor/supabase/functions/screen-message/index.ts): Fail-closed LLM chat screening gateway (`Claude Haiku < 800ms`) bypassing screening only for Supervisor/QQD/Support staff (`BR-014`, `BR-015`).
 - [check-payout-account](file:///d:/AssignX%20Supervisor/supabase/functions/check-payout-account/index.ts) & [send-payout-code](file:///d:/AssignX%20Supervisor/supabase/functions/send-payout-code/index.ts): Closes Dolancer payout holder validation and verified-email OTP code security (`BACKEND-HANDOFF` §§6 & 7.1).
 - [cron-middleware](file:///d:/AssignX%20Supervisor/supabase/functions/cron-middleware/index.ts): Handles `2h` offer expiry, `24h` quote auto-cancel, `14d` silent payout release markers, stalled queue broadcasts, and `30d` KYC raw PAN document purge (`BR-024`).
+- [razorpay-refund-webhook](file:///d:/AssignX%20Supervisor/supabase/functions/razorpay-refund-webhook/index.ts): Verifies Razorpay HMAC-SHA256 refund webhooks (`RAZORPAY_WEBHOOK_SECRET`) and settles `refund_requests` idempotently via `portal_handle_refund_webhook`.
 
 ## Required Edge Function Secrets
 
@@ -44,12 +45,13 @@ The middleware is written here but deploys from the `assign-x` backend repo.
 
 1. In a clean branch of `assign-x`, from this repo run:
    `npm run sync:backend -- ../path/to/assign-x` (dry run), then add `--write`.
-   It copies migrations 0171+ and the eight middleware functions, puts shared helpers in
+   It copies migrations 0171+ and the nine middleware functions, puts shared helpers in
    `functions/_shared/portal/`, never deletes files and never copies secrets. It stops if a
    migration number is already taken.
-2. Review the diff in `assign-x`, then `supabase db push` and deploy the eight functions.
-3. Set the Edge Function secrets listed above, plus `CRON_WORKER_SECRET`, and
-   `CLIENT_APP_ORIGINS` (comma list of the client app's origins) for `client-checkout`.
+2. Review the diff in `assign-x`, then `supabase db push` and deploy the nine functions.
+3. Set the Edge Function secrets listed above, plus `CRON_WORKER_SECRET`,
+   `RAZORPAY_WEBHOOK_SECRET` (for `razorpay-refund-webhook`), `PORTAL_APP_ORIGINS` (comma list of
+   allowed Portal origins), `DOLANCER_APP_ORIGINS`, and `CLIENT_APP_ORIGINS` (for `client-checkout`).
 4. Set three Vault secrets for the scheduler (0172):
    `portal_cron_url` (the cron-middleware function URL), `portal_cron_apikey` (publishable key),
    `cron_worker_secret` (same value as `CRON_WORKER_SECRET`).
@@ -117,5 +119,12 @@ reply/update/resolve, supervisor escalation, flag replies, third-flag routing, a
 Migration 0184 is ops safeguards: `portal_stalled_scan` (run by cron-middleware), supervisor
 reminders instead of automatic silent release, the 10% chargeback reserve in
 `portal_reserves`, payout-failure alerts, and `portal_money_attention` for the retry queue.
+
+Migration 0185 closes remaining live parity gaps: verification / supervisor onboarding metadata
+and decision RPCs (`portal_record_document_check`, `portal_assign_onboarding`,
+`portal_decide_verification`, `portal_decide_supervisor_application`), `lessons` CMS columns,
+`portal_rate_bands`, chat attachments (`project_files` `kind = 'chat'`), DB rate limiting
+(`portal_check_rate_limit`), `portal_handle_refund_webhook`, and realtime broadcast triggers
+for moderation, projects, notifications, and disbursements.
 
 All of these migrations are safe to run more than once.

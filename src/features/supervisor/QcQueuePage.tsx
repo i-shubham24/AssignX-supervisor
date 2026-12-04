@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { ClipboardCheck } from "lucide-react";
 import { useProjects } from "@/api/hooks";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { PageHeader, Panel, SlaClock } from "@/components/portal/kit";
 import { QueueTable } from "@/components/portal/QueueTable";
 import { Pill } from "@/components/portal/pills";

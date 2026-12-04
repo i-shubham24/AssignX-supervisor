@@ -22,11 +22,13 @@ import type {
   HeldItem,
   Message,
   Operator,
+  PayoutAttention,
   Project,
   ProjectDoer,
   QcRecord,
   RefundRequest,
   Segment,
+  SupervisorDisbursementLine,
   Ticket,
   TicketEntry,
   TrainingModule,
@@ -89,6 +91,7 @@ const state = {
   activity: clone(seed.activity),
   notifications: clone(seed.notifications),
   payouts: new Map<string, PayoutState>(),
+  supervisorPayouts: new Map<string, PayoutState>(),
   /** Cumulative FY payouts per doer, for TDS (BR-025). */
   fyPaid: new Map<string, Minor>(seed.doers.map((d, i) => [d.id, ((i * 7_919) % 9) * 4_000_00])),
 };
@@ -339,20 +342,117 @@ export const read = {
     for (const p of state.projects) {
       if (p.status !== "completed" && !(p.status === "delivered" && p.payout_released_at)) continue;
       const lines = p.doers.filter(isActiveDoer).map((pd) => line(pd));
-      if (lines.every((l) => l.status === "paid" || l.status === "withheld") && p.payout_released_at && p.status === "completed" && p.approved_at && Date.now() - new Date(p.approved_at).getTime() > 2 * 24 * HOUR) continue;
+      const supLine = supervisorLine(p);
+      const allDoersDone = lines.every((l) => l.status === "paid" || l.status === "withheld");
+      const supDone = !supLine || supLine.status === "paid";
+      if (allDoersDone && supDone && p.payout_released_at && p.status === "completed" && p.approved_at && Date.now() - new Date(p.approved_at).getTime() > 2 * 24 * HOUR) continue;
       const margin = projectMargin(p) ?? 0;
       items.push({
         project: { id: p.id, code: p.code, title: p.title, category: p.category, quote_amount: p.quote_amount, quote_currency: p.quote_currency, quote_amount_inr: p.quote_amount_inr, credits_applied_inr: p.credits_applied_inr },
         trigger: p.status === "completed" ? "client_approved" : "silent_release",
         triggered_at: (p.status === "completed" ? p.approved_at : p.payout_released_at) ?? p.updated_at,
         lines,
+        supervisor_line: supLine,
         margin_inr: margin,
         reserve_inr: reserveFor(margin),
       });
     }
     return clone(items.sort((a, b) => a.triggered_at.localeCompare(b.triggered_at)));
   },
+  payoutAttention: (): PayoutAttention => {
+    const items = read.disbursements();
+    const payouts: PayoutAttention["payouts"] = [];
+    for (const item of items) {
+      for (const l of item.lines) {
+        if (l.status === "failed" || l.status === "executing") {
+          payouts.push({
+            id: l.project_doer_id,
+            kind: l.status === "failed" ? "failed" : "stuck",
+            project_id: item.project.id,
+            project_code: item.project.code,
+            role: "doer",
+            payee: l.doer_code,
+            project_doer_id: l.project_doer_id,
+            gross_inr: l.gross_inr,
+            tds_inr: l.tds_inr,
+            net_inr: l.net_inr,
+            status: l.status,
+            reason: l.failure_reason ?? "Prepared transfer did not complete. Check RazorpayX before retrying.",
+            attempts: 1,
+            updated_at: l.executed_at ?? item.triggered_at,
+          });
+        }
+      }
+      const sup = item.supervisor_line;
+      if (sup && (sup.status === "failed" || sup.status === "executing")) {
+        payouts.push({
+          id: `sup-${item.project.id}`,
+          kind: sup.status === "failed" ? "failed" : "stuck",
+          project_id: item.project.id,
+          project_code: item.project.code,
+          role: "supervisor",
+          payee: sup.name,
+          project_doer_id: null,
+          gross_inr: sup.gross_inr,
+          tds_inr: sup.tds_inr,
+          net_inr: sup.net_inr,
+          status: sup.status,
+          reason: sup.failure_reason ?? "Supervisor payout is still in flight. Check RazorpayX.",
+          attempts: 1,
+          updated_at: sup.executed_at ?? item.triggered_at,
+        });
+      }
+    }
+    const refunds: PayoutAttention["refunds"] = state.refunds
+      .filter((r) => r.status === "executing" || r.status === "failed" || (r.status === "awaiting_execution" && Boolean(r.failure_reason)))
+      .map((r) => ({
+        id: r.id,
+        kind: r.status === "executing" ? "stuck" : "failed",
+        project_id: r.project.id,
+        project_code: r.project.code,
+        amount_inr: r.amount,
+        reason: r.failure_reason ?? "Sent to Razorpay with no answer recorded. Check Razorpay before trying again.",
+        status: r.status,
+      }));
+    const heldRows = state.ledger.filter((e) => e.type === "reserve_held");
+    const relRows = state.ledger.filter((e) => e.type === "reserve_released");
+    const heldInr = heldRows.reduce((s, r) => s + r.inr_equivalent, 0);
+    const releasedInr = relRows.reduce((s, r) => s + r.inr_equivalent, 0);
+    const oldestHeld = heldRows[heldRows.length - 1];
+    return clone({
+      payouts,
+      refunds,
+      reserves: {
+        held_inr: Math.max(0, heldInr - releasedInr),
+        released_inr: releasedInr,
+        next_release_at: oldestHeld ? new Date(new Date(oldestHeld.created_at).getTime() + 90 * 24 * HOUR).toISOString() : null,
+      },
+    });
+  },
 };
+
+function supervisorLine(p: Project): SupervisorDisbursementLine | null {
+  if (!p.supervisor_id) return null;
+  const gross = revenueSplit(p.quote_amount_inr ?? 0).supervisor;
+  if (gross <= 0) return null;
+  const ps = state.supervisorPayouts.get(p.id);
+  const fyBefore = state.fyPaid.get(p.supervisor_id) ?? 0;
+  const tds = computeTds(fyBefore, gross);
+  const status: SupervisorDisbursementLine["status"] =
+    ps?.status === "paid" || ps?.status === "failed" || ps?.status === "executing" ? ps.status : "queued";
+  return {
+    supervisor_id: p.supervisor_id,
+    name: operator(p.supervisor_id)?.full_name ?? "Supervisor",
+    gross_inr: gross,
+    fy_paid_before_inr: fyBefore,
+    tds_inr: tds,
+    net_inr: gross - tds,
+    status,
+    failure_reason: ps?.failure_reason ?? null,
+    provider_ref: ps?.provider_ref ?? null,
+    executed_at: ps?.executed_at ?? null,
+  };
+}
 
 /** TDS on cumulative FY payments, not per transaction (BR-025, PRD 10.7). */
 export function computeTds(fyBefore: Minor, gross: Minor): Minor {
@@ -888,6 +988,56 @@ export function executePayout(projectDoerId: string, actorId: string) {
     const reserve = reserveFor(projectMargin(p));
     state.ledger.unshift({ id: nextId("lg"), type: "reserve_held", project_code: p.code, amount: reserve, currency: "INR", inr_equivalent: reserve, fx_rate: null, actor: "System", provider_ref: null, created_at: nowIso() });
   }
+}
+
+export function paySupervisor(projectId: string, actorId: string) {
+  const op = operator(actorId);
+  if (op?.segment !== "qqd") throw portalError("Only QQD can execute payouts.");
+  const p = mustProject(projectId);
+  if (p.cancellation_reason === "refunded") throw portalError("This project was refunded.");
+  if (p.status !== "completed" && !p.payout_released_at) throw portalError("Payout opens after client approval or a silent release.");
+  const current = supervisorLine(p);
+  if (!current || !p.supervisor_id) throw portalError("This project has no supervisor to pay.");
+  if (current.status === "paid") throw portalError("Supervisor fee was already paid.");
+  state.supervisorPayouts.set(p.id, { status: "paid", failure_reason: null, executed_by: op.full_name, executed_at: nowIso(), provider_ref: `pout_demo_sup_${p.id}` });
+  state.fyPaid.set(p.supervisor_id, (state.fyPaid.get(p.supervisor_id) ?? 0) + current.gross_inr);
+  state.ledger.unshift({ id: nextId("lg"), type: "payout_executed", project_code: p.code, amount: current.net_inr, currency: "INR", inr_equivalent: current.net_inr, fx_rate: null, actor: op.full_name, provider_ref: `pout_demo_sup_${p.id}`, created_at: nowIso() });
+  log("payout", p, `Paid supervisor ${current.name ?? "Supervisor"} ${formatInr(current.net_inr)} net (TDS ${formatInr(current.tds_inr)})`, op.full_name);
+}
+
+export function resolveStuckRefund(refundId: string, wentThrough: boolean, razorpayRefundId: string | null, actorId: string) {
+  const op = operator(actorId);
+  if (op?.segment !== "qqd") throw portalError("Only QQD can resolve stuck refunds.");
+  const r = state.refunds.find((x) => x.id === refundId);
+  if (!r) throw portalError("That refund was not found.");
+  if (r.status !== "executing") throw portalError("This refund isn't stuck.");
+  if (wentThrough) {
+    const cleanId = (razorpayRefundId ?? "").trim();
+    if (!/^rfnd_[A-Za-z0-9]+$/.test(cleanId)) {
+      throw portalError("Enter the Razorpay refund id (it starts with rfnd_).");
+    }
+    r.status = "executed";
+    r.failure_reason = null;
+    r.executed_by = op.full_name;
+    r.executed_at = nowIso();
+    const inrEq = Math.round(r.amount * seed.DEMO_FX_TO_INR[r.currency]);
+    state.ledger.unshift({ id: nextId("lg"), type: "refund_executed", project_code: r.project.code, amount: r.amount, currency: r.currency, inr_equivalent: inrEq, fx_rate: seed.DEMO_FX_TO_INR[r.currency], actor: op.full_name, provider_ref: cleanId, created_at: nowIso() });
+    const p = state.projects.find((x) => x.id === r.project.id);
+    if (p && r.kind === "full") {
+      p.status = "cancelled";
+      p.cancellation_reason = "refunded";
+      p.cancelled_at = nowIso();
+      freeDoerSlots(p);
+      systemMessage(p, "This task was cancelled");
+      touch(p);
+      recountSupervisorLoad();
+    }
+    log("refund", p ?? null, `Confirmed refund ${cleanId} for ${r.project.code}`, op.full_name);
+    return;
+  }
+  r.status = "awaiting_execution";
+  r.failure_reason = "Checked in Razorpay: the refund did not go through.";
+  log("refund", state.projects.find((x) => x.id === r.project.id) ?? null, `Marked stuck refund on ${r.project.code} as not sent`, op.full_name);
 }
 
 export function executeRefund(refundId: string, actorId: string) {

@@ -433,6 +433,26 @@ async function runTests() {
   const preDoerRefund = db.read.refunds().find((r) => r.ticket_reference === esc.reference);
   assert(Boolean(preDoerRefund && (preDoerRefund.gateway_fee_inr ?? 0) > 0), "Pre-doer refund recommendation computes gateway fee deduction");
 
+  // -------------------------------------------------------------
+  // Test 15: Supervisor 33% Payout & Payout Attention Queue
+  // -------------------------------------------------------------
+  console.log("\n14. Testing Supervisor 33% Payout & Attention Queue:");
+  const disb = db.read.disbursements();
+  const withSup =
+    disb.find((d) => d.supervisor_line?.status === "queued" && d.lines.some((l) => l.status === "queued")) ??
+    disb.find((d) => d.supervisor_line?.status === "queued");
+  assert(Boolean(withSup && withSup.supervisor_line && withSup.supervisor_line.gross_inr > 0), "Disbursement queue includes queued 33% supervisor line");
+  if (withSup?.supervisor_line) {
+    const ledgerBefore = db.read.ledger().length;
+    db.paySupervisor(withSup.project.id, "op-meera");
+    const updatedItem = db.read.disbursements().find((d) => d.project.id === withSup.project.id);
+    assert(updatedItem?.supervisor_line?.status === "paid", "Supervisor 33% payout marks supervisor line paid");
+    assert(db.read.ledger().length > ledgerBefore, "Supervisor payout writes immutable ledger entry");
+  }
+  const attention = db.read.payoutAttention();
+  assert(attention.payouts.some((po) => po.kind === "failed"), "Payout attention queue surfaces failed transfers for retry");
+  assert(attention.reserves.held_inr >= 0 && attention.reserves.released_inr >= 0, "Payout attention reports reserve balances");
+
   console.log(`\n=================================================`);
   console.log(`QA Phase 2 Summary: ${passed} passed, ${failed} failed`);
   console.log(`=================================================\n`);

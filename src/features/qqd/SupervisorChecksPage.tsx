@@ -2,7 +2,7 @@ import { useState } from "react";
 import { UserCheck } from "lucide-react";
 import { useAction, useApplications } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { EmptyState, PageHeader, Panel, Segmented } from "@/components/portal/kit";
 import { CategoryBadge, Pill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";

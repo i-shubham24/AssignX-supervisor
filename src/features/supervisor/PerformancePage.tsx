@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { Star } from "lucide-react";
 import { useProjects } from "@/api/hooks";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { PageHeader, Panel } from "@/components/portal/kit";
 import { BarChart, RingGauge, SplitBar } from "@/components/portal/charts";
 import { KpiStrip } from "@/features/overview/widgets";

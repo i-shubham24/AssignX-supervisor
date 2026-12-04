@@ -1,17 +1,19 @@
-import { HandCoins, RotateCw, ShieldCheck } from "lucide-react";
-import { useAction, useDisbursements } from "@/api/hooks";
+import { useState } from "react";
+import { AlertTriangle, HandCoins, RotateCw, ShieldCheck } from "lucide-react";
+import { useAction, useDisbursements, usePayoutAttention } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, Money, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
 import { CategoryBadge, Code, Pill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
-import { Tip } from "@/components/ui/overlay";
+import { Field, Input } from "@/components/ui/field";
+import { Dialog, DialogContent, Tip } from "@/components/ui/overlay";
 import { KpiStrip } from "@/features/overview/widgets";
 import { CATEGORIES, RESERVE_PERCENT_OF_MARGIN, SLA, TDS_THRESHOLD_INR } from "@/lib/config";
 import { formatInr, sumMinor } from "@/lib/money";
-import { formatDateTime, formatRelative } from "@/lib/datetime";
+import { formatDate, formatDateTime, formatRelative } from "@/lib/datetime";
 import { useDisbursementsRealtime } from "@/lib/realtime";
-import type { DisbursementItem, DisbursementLine } from "@/types/domain";
+import type { AttentionRefund, DisbursementItem, DisbursementLine, SupervisorDisbursementLine } from "@/types/domain";
 
 /**
  * Approved projects awaiting doer payout (PRD 11.1 Disbursement). QQD only. Every
@@ -20,10 +22,17 @@ import type { DisbursementItem, DisbursementLine } from "@/types/domain";
 export default function DisbursementPage() {
   useDisbursementsRealtime();
   const { data, isLoading, error, refetch } = useDisbursements();
+  const attention = usePayoutAttention();
   const items = data ?? [];
   const lines = items.flatMap((i) => i.lines);
+  const supLines = items.map((i) => i.supervisor_line).filter((s): s is SupervisorDisbursementLine => Boolean(s));
   const queued = lines.filter((l) => l.status === "queued");
+  const supQueued = supLines.filter((s) => s.status === "queued");
   const failed = lines.filter((l) => l.status === "failed");
+  const supFailed = supLines.filter((s) => s.status === "failed");
+  const queuedNetTotal = sumMinor(queued.map((l) => l.net_inr)) + sumMinor(supQueued.map((s) => s.net_inr));
+  const queuedTdsTotal = sumMinor(queued.map((l) => l.tds_inr)) + sumMinor(supQueued.map((s) => s.tds_inr));
+  const failedCount = failed.length + supFailed.length;
 
   return (
     <>
@@ -31,12 +40,13 @@ export default function DisbursementPage() {
       <KpiStrip
         loading={isLoading}
         items={[
-          { label: "Lines to pay", value: queued.length, foot: `${formatInr(sumMinor(queued.map((l) => l.net_inr)))} net` },
-          { label: "Failed transfers", value: failed.length, chip: failed.length ? { text: "Retry", tone: "danger" } : undefined },
-          { label: "TDS to deduct", value: formatInr(sumMinor(queued.map((l) => l.tds_inr))), foot: "Section 194J" },
+          { label: "Lines to pay", value: queued.length + supQueued.length, foot: `${formatInr(queuedNetTotal)} net` },
+          { label: "Failed transfers", value: failedCount, chip: failedCount ? { text: "Retry", tone: "danger" } : undefined },
+          { label: "TDS to deduct", value: formatInr(queuedTdsTotal), foot: "Section 194J" },
           { label: "Reserve to hold", value: formatInr(sumMinor(items.map((i) => i.reserve_inr))), foot: `${RESERVE_PERCENT_OF_MARGIN}% of margin for 90 days` },
         ]}
       />
+      {attention.data ? <AttentionSection data={attention.data} /> : null}
       <div className="mt-5 space-y-4">
         {error ? (
           <Panel><ErrorState error={error} onRetry={() => void refetch()} /></Panel>
@@ -49,6 +59,108 @@ export default function DisbursementPage() {
         )}
       </div>
     </>
+  );
+}
+
+function AttentionSection({ data }: { data: NonNullable<ReturnType<typeof usePayoutAttention>["data"]> }) {
+  const me = useMe();
+  const [resolving, setResolving] = useState<AttentionRefund | null>(null);
+  const [rfndId, setRfndId] = useState("");
+  const retryDoer = useAction((id: string) => api.executePayout(id, me.id), { success: "Retried transfer." });
+  const retrySup = useAction((projectId: string) => api.paySupervisor(projectId, me.id), { success: "Retried supervisor transfer." });
+  const resolveRefund = useAction(
+    (vars: { id: string; wentThrough: boolean; ref: string | null }) =>
+      api.resolveStuckRefund(vars.id, vars.wentThrough, vars.ref, me.id),
+    {
+      success: (_r, vars) => (vars.wentThrough ? "Refund recorded as settled." : "Refund returned to the queue."),
+      onSuccess: () => {
+        setResolving(null);
+        setRfndId("");
+      },
+    },
+  );
+
+  const hasIssues = data.payouts.length > 0 || data.refunds.length > 0;
+  return (
+    <Panel
+      className="mt-5"
+      title="Retry queue and reserves"
+      sub={`Held reserve: ${formatInr(data.reserves.held_inr)}, released: ${formatInr(data.reserves.released_inr)}${data.reserves.next_release_at ? `, next unlock ${formatDate(data.reserves.next_release_at)}` : ""}`}
+    >
+      {!hasIssues ? (
+        <p className="text-[13px] text-ink-muted">No failed transfers or stuck refunds right now.</p>
+      ) : (
+        <ul className="divide-y divide-line-subtle">
+          {data.payouts.map((po) => (
+            <li key={po.id} className="flex flex-wrap items-center gap-3 py-2.5 text-[13px]">
+              <AlertTriangle className="h-4 w-4 text-danger-dot" aria-hidden="true" />
+              <Code>{po.project_code ?? "Project"}</Code>
+              <span className="font-semibold">{po.payee ?? (po.role === "supervisor" ? "Supervisor" : "Doer")}</span>
+              <Pill tone={po.kind === "failed" ? "danger" : "warning"}>{po.kind === "failed" ? "Failed payout" : "Stuck payout"}</Pill>
+              <span className="min-w-0 flex-1 text-xs text-ink-3">{po.reason}</span>
+              <b className="tabular">{formatInr(po.net_inr)}</b>
+              {po.kind === "failed" && po.role === "doer" && po.project_doer_id ? (
+                <Button size="xs" variant="outline" loading={retryDoer.isPending} onClick={() => retryDoer.mutate(po.project_doer_id!)}>
+                  <RotateCw /> Retry
+                </Button>
+              ) : po.kind === "failed" && po.role === "supervisor" ? (
+                <Button size="xs" variant="outline" loading={retrySup.isPending} onClick={() => retrySup.mutate(po.project_id)}>
+                  <RotateCw /> Retry
+                </Button>
+              ) : null}
+            </li>
+          ))}
+          {data.refunds.map((rf) => (
+            <li key={rf.id} className="flex flex-wrap items-center gap-3 py-2.5 text-[13px]">
+              <AlertTriangle className="h-4 w-4 text-warning-dot" aria-hidden="true" />
+              <Code>{rf.project_code ?? "Refund"}</Code>
+              <Pill tone={rf.kind === "stuck" ? "warning" : "danger"}>{rf.kind === "stuck" ? "Stuck refund" : "Failed refund"}</Pill>
+              <span className="min-w-0 flex-1 text-xs text-ink-3">{rf.reason}</span>
+              <b className="tabular">{formatInr(rf.amount_inr)}</b>
+              {rf.kind === "stuck" ? (
+                <Button size="xs" variant="outline" onClick={() => { setRfndId(""); setResolving(rf); }}>
+                  Resolve
+                </Button>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      )}
+      {resolving ? (
+        <Dialog open onOpenChange={(o) => !o && setResolving(null)}>
+          <DialogContent
+            title="Check stuck refund in Razorpay"
+            description={`${resolving.project_code ?? "Project"} · ${formatInr(resolving.amount_inr)}`}
+            footer={
+              <>
+                <Button variant="ghost" onClick={() => setResolving(null)}>Cancel</Button>
+                <Button
+                  variant="outline"
+                  loading={resolveRefund.isPending}
+                  onClick={() => resolveRefund.mutate({ id: resolving.id, wentThrough: false, ref: null })}
+                >
+                  Did not go through
+                </Button>
+                <Button
+                  variant="primary"
+                  loading={resolveRefund.isPending}
+                  disabled={!/^rfnd_[A-Za-z0-9]+$/.test(rfndId.trim())}
+                  onClick={() => resolveRefund.mutate({ id: resolving.id, wentThrough: true, ref: rfndId.trim() })}
+                >
+                  Confirm settled
+                </Button>
+              </>
+            }
+          >
+            <Field label="Razorpay refund ID" hint="If it succeeded in Razorpay, enter its ID (starts with rfnd_).">
+              {({ id, describedBy }) => (
+                <Input id={id} value={rfndId} onChange={(e) => setRfndId(e.target.value)} placeholder="rfnd_..." aria-describedby={describedBy} autoFocus />
+              )}
+            </Field>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </Panel>
   );
 }
 
@@ -68,7 +180,7 @@ function DisbursementCard({ item }: { item: DisbursementItem }) {
           <table className="w-full text-left text-[13px]">
             <thead>
               <tr className="border-b border-line-subtle bg-surface-2 text-[11px] font-bold uppercase tracking-[0.06em] text-ink-3">
-                <th className="px-5 py-2">Doer</th>
+                <th className="px-5 py-2">Payee</th>
                 <th className="px-3 py-2 text-right">Gross</th>
                 <th className="px-3 py-2 text-right">TDS</th>
                 <th className="px-3 py-2 text-right">Net payable</th>
@@ -78,6 +190,7 @@ function DisbursementCard({ item }: { item: DisbursementItem }) {
             </thead>
             <tbody className="divide-y divide-line-subtle">
               {item.lines.map((l) => <LineRow key={l.project_doer_id} l={l} />)}
+              {item.supervisor_line ? <SupervisorRow projectId={p.id} line={item.supervisor_line} /> : null}
             </tbody>
           </table>
         </div>
@@ -86,6 +199,7 @@ function DisbursementCard({ item }: { item: DisbursementItem }) {
           <Row k="INR at capture" v={<Money amount={p.quote_amount_inr} />} />
           {p.credits_applied_inr ? <Row k="Credits applied" v={<Money amount={-p.credits_applied_inr} />} /> : null}
           <Row k="Doer payouts" v={<Money amount={sumMinor(item.lines.map((l) => l.gross_inr))} />} />
+          {item.supervisor_line ? <Row k="Supervisor fee" v={<Money amount={item.supervisor_line.gross_inr} />} /> : null}
           <div className="border-t border-line-card pt-2" />
           <Row k="Margin" v={<b className={item.margin_inr < 0 ? "text-danger-ink" : "text-success-ink"}>{formatInr(item.margin_inr)}</b>} />
           <Row k={`Reserve (${RESERVE_PERCENT_OF_MARGIN}%)`} v={<Money amount={item.reserve_inr} />} />
@@ -136,6 +250,49 @@ function LineRow({ l }: { l: DisbursementLine }) {
         {l.status === "queued" || l.status === "failed" ? (
           <Button size="sm" variant={l.status === "failed" ? "outline" : "primary"} loading={exec.isPending} onClick={() => exec.mutate(undefined)}>
             {l.status === "failed" ? <><RotateCw /> Retry</> : <><ShieldCheck /> Pay</>}
+          </Button>
+        ) : null}
+      </td>
+    </tr>
+  );
+}
+
+function SupervisorRow({ projectId, line }: { projectId: string; line: SupervisorDisbursementLine }) {
+  const me = useMe();
+  const exec = useAction(() => api.paySupervisor(projectId, me.id), {
+    success: `Paid supervisor ${line.name ?? "Supervisor"} ${formatInr(line.net_inr)}.`,
+  });
+  const crossed = line.fy_paid_before_inr <= TDS_THRESHOLD_INR && line.fy_paid_before_inr + line.gross_inr > TDS_THRESHOLD_INR;
+  return (
+    <tr className="bg-surface-2/40">
+      <td className="px-5 py-3">
+        <div className="text-[13px] font-bold">{line.name ?? "Supervisor"}</div>
+        <div className="text-[11.5px] text-ink-3">Supervisor share (33%)</div>
+      </td>
+      <td className="px-3 py-3 text-right tabular">{formatInr(line.gross_inr)}</td>
+      <td className="px-3 py-3 text-right tabular">
+        <Tip content={`Paid this financial year: ${formatInr(line.fy_paid_before_inr)}${crossed ? ". This payment crosses the TDS limit, so TDS is on the full amount." : ""}`}>
+          <span className={crossed ? "border-b border-dashed border-warning-dot text-warning-ink" : ""}>{formatInr(line.tds_inr)}</span>
+        </Tip>
+      </td>
+      <td className="px-3 py-3 text-right font-bold tabular">{formatInr(line.net_inr)}</td>
+      <td className="px-3 py-3">
+        {line.status === "paid" ? (
+          <Tip content={`${line.executed_at ? formatDateTime(line.executed_at) : ""}, ref ${line.provider_ref ?? "settled"}`}>
+            <span><Pill tone="success">Paid</Pill></span>
+          </Tip>
+        ) : line.status === "failed" ? (
+          <div><Pill tone="danger">Failed</Pill><div className="mt-0.5 max-w-[200px] text-[11px] text-danger-ink">{line.failure_reason}</div></div>
+        ) : line.status === "executing" ? (
+          <Pill tone="warning">Sending</Pill>
+        ) : (
+          <Pill tone="info">Queued</Pill>
+        )}
+      </td>
+      <td className="px-5 py-3 text-right">
+        {line.status === "queued" || line.status === "failed" ? (
+          <Button size="sm" variant={line.status === "failed" ? "outline" : "primary"} loading={exec.isPending} onClick={() => exec.mutate(undefined)}>
+            {line.status === "failed" ? <><RotateCw /> Retry</> : <><ShieldCheck /> Pay</>}
           </Button>
         ) : null}
       </td>

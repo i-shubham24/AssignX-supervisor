@@ -24,7 +24,7 @@ import {
 } from "lucide-react";
 import { useAction, useHeld, useMessages, useOperators, useProject, useRefunds } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/SessionProvider";
+import { useMe } from "@/providers/session";
 import type { Project, ProjectDoer, RefundRequest } from "@/types/domain";
 import { effectivePayout, projectMargin, revenueSplit } from "@/lib/margin";
 import { parseMajorToMinor } from "@/lib/money";

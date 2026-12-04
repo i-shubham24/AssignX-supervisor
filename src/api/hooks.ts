@@ -3,7 +3,7 @@ import { toast } from "sonner";
 import * as api from "./portal";
 import type { Channel, Segment } from "@/types/domain";
 import { toUserError } from "@/lib/user-error";
-import { useSession } from "@/providers/SessionProvider";
+import { useSession } from "@/providers/session";
 import { env } from "@/lib/env";
 
 /** Every query key lives under one root so a mutation can refresh the whole portal. */
@@ -27,6 +27,7 @@ export const keys = {
   activity: ["portal", "activity"] as const,
   notifications: (segment: Segment) => ["portal", "notifications", segment] as const,
   disbursements: ["portal", "disbursements"] as const,
+  payoutAttention: ["portal", "payout-attention"] as const,
 };
 
 // Queues stay fresh via realtime broadcasts in live mode, with a periodic safety net.
@@ -77,6 +78,7 @@ export const useActivity = () => useQuery({ queryKey: keys.activity, queryFn: ap
 export const useNotifications = (segment: Segment) =>
   useQuery({ queryKey: keys.notifications(segment), queryFn: () => api.fetchNotifications(segment), ...LIVE });
 export const useDisbursements = (o: Opts = {}) => useQuery({ queryKey: keys.disbursements, queryFn: api.fetchDisbursements, enabled: o.enabled ?? true });
+export const usePayoutAttention = (o: Opts = {}) => useQuery({ queryKey: keys.payoutAttention, queryFn: api.fetchPayoutAttention, enabled: o.enabled ?? true });
 
 /**
  * A portal action: runs the call, toasts the outcome, refreshes every portal query.
