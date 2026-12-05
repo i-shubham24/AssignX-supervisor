@@ -39,13 +39,54 @@ export function resolvePortalUrl(path: string): string {
   return `${base}${path}`;
 }
 
-export function buildPortalHeaders(extra?: Record<string, string>, skipContentType = false): Record<string, string> {
+export const DEFAULT_REQUEST_TIMEOUT_MS = 20_000;
+export const UPLOAD_REQUEST_TIMEOUT_MS = 45_000;
+
+export function requestTimeoutSignal(timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS): AbortSignal | undefined {
+  if (typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function") {
+    return AbortSignal.timeout(timeoutMs);
+  }
+  return undefined;
+}
+
+export function readCsrfToken(): string | null {
+  if (typeof document === "undefined" || !document.cookie) return null;
+  for (const pair of document.cookie.split(";")) {
+    const eqIdx = pair.indexOf("=");
+    if (eqIdx <= 0) continue;
+    const name = pair.slice(0, eqIdx).trim();
+    if (name === "XSRF-TOKEN" || name === "csrf_token" || name === "_csrf") {
+      const value = pair.slice(eqIdx + 1).trim();
+      try {
+        return decodeURIComponent(value);
+      } catch {
+        return value;
+      }
+    }
+  }
+  return null;
+}
+
+export function buildPortalHeaders(
+  extra?: Record<string, string>,
+  skipContentType = false,
+  method: string = "GET",
+): Record<string, string> {
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...extra,
   };
   if (!skipContentType) {
     headers["Content-Type"] = "application/json";
+  }
+
+  const upperMethod = method.toUpperCase();
+  if (upperMethod !== "GET" && upperMethod !== "HEAD") {
+    headers["X-Requested-With"] = "XMLHttpRequest";
+    const csrf = readCsrfToken();
+    if (csrf) {
+      headers["X-CSRF-Token"] = csrf;
+    }
   }
 
   if (env.backendMode === "rest") {
@@ -71,8 +112,9 @@ export async function refreshRestSession(): Promise<boolean> {
     try {
       const res = await fetch(resolvePortalUrl("/api/auth/refresh"), {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: buildPortalHeaders(undefined, false, "POST"),
         credentials: "include",
+        signal: requestTimeoutSignal(12_000),
         body: JSON.stringify({ refreshToken }),
       });
       if (!res.ok) {
@@ -119,7 +161,7 @@ export async function call<T>(
 
   const performFetch = () => {
     const isForm = typeof FormData !== "undefined" && opts.body instanceof FormData;
-    const headers = buildPortalHeaders(opts.headers, isForm);
+    const headers = buildPortalHeaders(opts.headers, isForm, endpoint.method);
     if (opts.idempotencyKey) {
       headers["Idempotency-Key"] = opts.idempotencyKey;
     }
@@ -127,6 +169,7 @@ export async function call<T>(
       method: endpoint.method,
       headers,
       credentials: "include",
+      signal: requestTimeoutSignal(isForm ? UPLOAD_REQUEST_TIMEOUT_MS : DEFAULT_REQUEST_TIMEOUT_MS),
       body: isForm ? (opts.body as FormData) : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
     });
   };
@@ -140,13 +183,16 @@ export async function call<T>(
     if (!res.ok) {
       const errJson = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
       const msg = Array.isArray(errJson?.message) ? errJson.message.join(". ") : errJson?.message;
-      throw portalError(msg || `${endpoint.method} ${endpoint.path} failed with HTTP ${res.status}`);
+      throw portalError(msg || `${endpoint.method} ${endpoint.path} failed with HTTP ${res.status}`, res.status);
     }
 
     if (res.status === 204) return undefined as T;
     return (await res.json()) as T;
   } catch (err) {
     if (err instanceof Error && err.name === "PortalError") throw err;
+    if (err instanceof DOMException && err.name === "TimeoutError") {
+      throw portalError(`Request timed out for ${endpoint.method} ${endpoint.path}`, 408);
+    }
     throw portalError(
       `Failed to connect to ${endpoint.method} ${endpoint.path}: ${err instanceof Error ? err.message : String(err)}`,
     );

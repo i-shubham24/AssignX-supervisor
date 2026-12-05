@@ -5,7 +5,8 @@ import { ArrowRight, Check, ShieldCheck } from "lucide-react";
 import { useSession } from "@/providers/session";
 import { env } from "@/lib/env";
 import { parsePortalSegment, setRestTokens, type RestUserPayload } from "@/lib/rest-auth";
-import { resolvePortalUrl } from "@/api/client";
+import { buildPortalHeaders, requestTimeoutSignal, resolvePortalUrl } from "@/api/client";
+import { createRateLimiter } from "@/lib/input-safety";
 import { SEGMENTS } from "@/lib/config";
 import type { Segment } from "@/types/domain";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,11 @@ import { Field, Input } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 import { toUserError } from "@/lib/user-error";
 import { toast } from "sonner";
+
+/** Client-side UX brake against accidental OTP/2FA brute-force bursts; server enforces hard lockout. */
+const otpRequestLimiter = createRateLimiter(5, 60_000);
+const otpVerifyLimiter = createRateLimiter(5, 60_000);
+const totpVerifyLimiter = createRateLimiter(5, 60_000);
 
 const SEGMENT_DOT: Record<Segment, string> = {
   qqd: "bg-[#10b981]",
@@ -55,12 +61,18 @@ export default function SignInPage() {
       setStep("code");
       return;
     }
+    const waitMs = otpRequestLimiter.take();
+    if (waitMs > 0) {
+      setError(`Too many code requests. Wait ${Math.ceil(waitMs / 1000)} seconds before trying again.`);
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch(resolvePortalUrl("/api/auth/request-code"), {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: buildPortalHeaders(undefined, false, "POST"),
         credentials: "include",
+        signal: requestTimeoutSignal(15_000),
         body: JSON.stringify({ email: trimmed, purpose: "LOGIN" }),
       });
       const data = (await res.json().catch(() => ({}))) as { message?: string };
@@ -85,12 +97,18 @@ export default function SignInPage() {
       setStep("mfa");
       return;
     }
+    const waitMs = otpVerifyLimiter.take();
+    if (waitMs > 0) {
+      setError(`Too many verification attempts. Wait ${Math.ceil(waitMs / 1000)} seconds before retrying.`);
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch(resolvePortalUrl("/api/auth/verify-code"), {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: buildPortalHeaders(undefined, false, "POST"),
         credentials: "include",
+        signal: requestTimeoutSignal(15_000),
         body: JSON.stringify({ email: email.trim(), code, purpose: "LOGIN" }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -142,12 +160,18 @@ export default function SignInPage() {
       setError("Authenticator session expired. Start sign-in again.");
       return;
     }
+    const waitMs = totpVerifyLimiter.take();
+    if (waitMs > 0) {
+      setError(`Too many authenticator attempts. Wait ${Math.ceil(waitMs / 1000)} seconds before retrying.`);
+      return;
+    }
     setBusy(true);
     try {
       const res = await fetch(resolvePortalUrl("/api/auth/2fa/validate"), {
         method: "POST",
-        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        headers: buildPortalHeaders(undefined, false, "POST"),
         credentials: "include",
+        signal: requestTimeoutSignal(15_000),
         body: JSON.stringify({ email: email.trim(), code: totp, tempToken: restTempToken }),
       });
       const data = (await res.json().catch(() => ({}))) as {

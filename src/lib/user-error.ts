@@ -37,7 +37,22 @@ export function toUserError(cause: unknown, fallback: string): string {
   return fallback;
 }
 
+export interface PortalError extends Error {
+  status?: number;
+}
+
+export function getErrorStatus(cause: unknown): number | undefined {
+  if (!cause || typeof cause !== "object") return undefined;
+  const status = (cause as { status?: unknown }).status;
+  return typeof status === "number" && Number.isFinite(status) ? status : undefined;
+}
+
 /** Throw an operator-readable error from the api layer. */
-export function portalError(message: string): Error {
-  return new Error(`PORTAL: ${message}`);
+export function portalError(message: string, status?: number): PortalError {
+  const error = new Error(`PORTAL: ${message}`) as PortalError;
+  error.name = "PortalError";
+  if (typeof status === "number" && Number.isFinite(status)) {
+    error.status = status;
+  }
+  return error;
 }

@@ -6,7 +6,18 @@
  * camelCase DTOs (`ChatController`, `NotificationsController`). This module translates
  * cleanly at the boundary so screens stay unchanged across Demo and Live modes.
  */
-import { call, GET, newIdempotencyKey, PATCH, POST, resolvePortalUrl, buildPortalHeaders, refreshRestSession } from "./client";
+import {
+  buildPortalHeaders,
+  call,
+  GET,
+  newIdempotencyKey,
+  PATCH,
+  POST,
+  refreshRestSession,
+  requestTimeoutSignal,
+  resolvePortalUrl,
+  UPLOAD_REQUEST_TIMEOUT_MS,
+} from "./client";
 import { normalizeCategorySlug } from "@/lib/rest-auth";
 import { portalError } from "@/lib/user-error";
 import type {
@@ -165,8 +176,9 @@ async function uploadRestChatAttachment(projectId: string, file: File): Promise<
   const send = () =>
     fetch(resolvePortalUrl(path), {
       method: "POST",
-      headers: buildPortalHeaders(undefined, true),
+      headers: buildPortalHeaders(undefined, true, "POST"),
       credentials: "include",
+      signal: requestTimeoutSignal(UPLOAD_REQUEST_TIMEOUT_MS),
       body: form,
     });
 
@@ -176,7 +188,7 @@ async function uploadRestChatAttachment(projectId: string, file: File): Promise<
   }
   if (!res.ok) {
     const err = (await res.json().catch(() => null)) as { message?: string } | null;
-    throw portalError(err?.message || `Attachment upload failed (${res.status})`);
+    throw portalError(err?.message || `Attachment upload failed (${res.status})`, res.status);
   }
   const created = (await res.json()) as { id: string };
   return created.id;

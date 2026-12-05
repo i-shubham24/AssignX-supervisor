@@ -1,6 +1,7 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { RootErrorBoundary } from "./components/portal/RootErrorBoundary";
 import "./index.css";
 import { reloadPageForNewDeploy } from "./lib/lazyWithRetry";
 
@@ -16,6 +17,8 @@ if (!container) throw new Error("Root element not found");
 
 createRoot(container).render(
   <StrictMode>
-    <App />
+    <RootErrorBoundary>
+      <App />
+    </RootErrorBoundary>
   </StrictMode>,
 );

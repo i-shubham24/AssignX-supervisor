@@ -5,7 +5,7 @@
  * preview/download without writing files to persistent browser storage, and resolves
  * live authenticated attachments (signed URLs or NestJS binary streams).
  */
-import { buildPortalHeaders, refreshRestSession, resolvePortalUrl } from "@/api/client";
+import { buildPortalHeaders, refreshRestSession, requestTimeoutSignal, resolvePortalUrl } from "@/api/client";
 import { env } from "./env";
 
 const sessionFiles = new Map<string, File>();
@@ -76,6 +76,7 @@ export async function resolveLiveAttachmentUrl(attachmentId: string, fallbackUrl
     fetch(resolvePortalUrl(targetPath), {
       headers: buildPortalHeaders({ Accept: "*/*" }, true),
       credentials: "include",
+      signal: requestTimeoutSignal(),
     });
 
   try {

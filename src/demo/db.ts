@@ -509,9 +509,11 @@ export function sendQuote(projectId: string, input: QuoteInput, actorId: string)
   const p = mustProject(projectId);
   const updating = p.status === "awaiting_payment";
   if (p.status !== "awaiting_quote" && !updating) throw portalError("This project can't be quoted now.");
-  if (input.amount <= 0) throw portalError("Enter a quote amount above zero.");
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw portalError("Enter a quote amount above zero.");
   if (input.currency !== QUOTE_CURRENCY) throw portalError("Quotes are in INR for now.");
-  if (input.delivery_duration_hours <= 0) throw portalError("Enter a delivery duration.");
+  if (!Number.isFinite(input.delivery_duration_hours) || input.delivery_duration_hours <= 0 || input.delivery_duration_hours > 8760) {
+    throw portalError("Enter a valid delivery duration.");
+  }
   if (input.note.length > QUOTE_NOTE_MAX) throw portalError(`Keep the coordinator note under ${QUOTE_NOTE_MAX} characters.`);
   const expiry = computeQuoteExpiry(p.deadline_utc, input.delivery_duration_hours);
   // FR-SV-005: block a quote whose expiry is already in the past.
@@ -628,7 +630,7 @@ export function sendOffer(projectId: string, input: OfferInput, actorId: string)
   if (samePart) {
     throw portalError(samePart.status === "offered" ? "This part already has an open offer. Withdraw it or wait for it to expire." : "This part already has a doer.");
   }
-  if (input.payout_amount_inr <= 0) throw portalError("Set a payout amount.");
+  if (!Number.isSafeInteger(input.payout_amount_inr) || input.payout_amount_inr <= 0) throw portalError("Set a payout amount.");
   // All doers share the 33% doer pool; open offers count against it.
   const poolLeft = doerPoolLeft(p);
   if (input.payout_amount_inr > poolLeft) throw portalError(`That's more than the doer share. ${formatInr(poolLeft)} is left to offer on this project.`);
@@ -1084,7 +1086,9 @@ export function decideLiability(refundId: string, decision: NonNullable<RefundRe
   const working = p.doers.filter(isActiveDoer);
   if (decision === "partial") {
     const total = working.reduce((s, d) => s + d.payout_amount_inr, 0);
-    if (!partialInr || partialInr <= 0 || partialInr >= total) throw portalError("Set a partial payout above zero and below the full payout.");
+    if (partialInr === null || !Number.isSafeInteger(partialInr) || partialInr <= 0 || partialInr >= total) {
+      throw portalError("Set a partial payout above zero and below the full payout.");
+    }
   }
   r.liability_decision = decision;
   r.liability_reason = reason;
@@ -1332,7 +1336,7 @@ export function recommendRefund(ticketId: string, rec: NonNullable<Ticket["refun
   if (t.refund_recommendation || state.refunds.some((r) => r.ticket_reference === t.reference && r.status !== "failed")) {
     throw portalError("A refund is already recommended for this ticket.");
   }
-  if (rec.amount <= 0) throw portalError("Enter a refund amount.");
+  if (!Number.isSafeInteger(rec.amount) || rec.amount <= 0) throw portalError("Enter a refund amount.");
   if (rec.note.trim().length < 20) throw portalError("Explain the recommendation so QQD can act on it.");
   const p = state.projects.find((x) => x.code === t.project_code);
   if (p && (p.status === "completed" || p.approved_at)) throw portalError("The refund window closed at client approval.");
@@ -1700,9 +1704,11 @@ export function sendPaidRevisionQuote(projectId: string, input: QuoteInput, acto
   if (p.revision_count < FREE_REVISIONS && !p.paid_revision_pending) {
     throw portalError("Client still has free revisions remaining.");
   }
-  if (input.amount <= 0) throw portalError("Enter a quote amount above zero.");
+  if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw portalError("Enter a quote amount above zero.");
   if (input.currency !== QUOTE_CURRENCY) throw portalError("Quotes are in INR for now.");
-  if (input.delivery_duration_hours <= 0) throw portalError("Enter a delivery duration.");
+  if (!Number.isFinite(input.delivery_duration_hours) || input.delivery_duration_hours <= 0 || input.delivery_duration_hours > 8760) {
+    throw portalError("Enter a valid delivery duration.");
+  }
   const expiry = computeQuoteExpiry(p.deadline_utc, input.delivery_duration_hours);
   if (expiry && new Date(expiry).getTime() <= Date.now()) {
     throw portalError("The client's deadline cannot be met with this delivery duration.");

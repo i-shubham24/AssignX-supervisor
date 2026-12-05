@@ -70,7 +70,8 @@ export function parseMajorToMinor(input: string): Minor | null {
   const cleaned = input.replace(/[,\s]/g, "");
   if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
   const [whole = "0", fraction = ""] = cleaned.split(".");
-  return Number.parseInt(whole, 10) * 100 + Number.parseInt(fraction.padEnd(2, "0") || "0", 10);
+  const minor = Number.parseInt(whole, 10) * 100 + Number.parseInt(fraction.padEnd(2, "0") || "0", 10);
+  return Number.isSafeInteger(minor) ? minor : null;
 }
 
 export function minorToMajorString(amount: Minor): string {

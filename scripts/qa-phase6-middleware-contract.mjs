@@ -58,10 +58,30 @@ async function loadRestModules(defineEnv) {
     stdin: {
       contents: `
         import { env } from "./src/lib/env.ts";
-        import { refreshRestSession, resolvePortalUrl } from "./src/api/client.ts";
+        import { buildPortalHeaders, refreshRestSession, requestTimeoutSignal, resolvePortalUrl } from "./src/api/client.ts";
+        import { createRateLimiter } from "./src/lib/input-safety.ts";
+        import { portalError } from "./src/lib/user-error.ts";
+        import { queryRetryDelay, shouldRetryQuery } from "./src/lib/query-client.ts";
+        import { parseMajorToMinor } from "./src/lib/money.ts";
         import { extractRestUser, normalizeCategorySlug, operatorFromRestUser, setRestTokens } from "./src/lib/rest-auth.ts";
         import * as restAdapter from "./src/api/rest-adapter.ts";
-        export { env, refreshRestSession, resolvePortalUrl, extractRestUser, normalizeCategorySlug, operatorFromRestUser, setRestTokens, restAdapter };
+        export {
+          env,
+          buildPortalHeaders,
+          createRateLimiter,
+          refreshRestSession,
+          requestTimeoutSignal,
+          resolvePortalUrl,
+          portalError,
+          queryRetryDelay,
+          shouldRetryQuery,
+          parseMajorToMinor,
+          extractRestUser,
+          normalizeCategorySlug,
+          operatorFromRestUser,
+          setRestTokens,
+          restAdapter,
+        };
       `,
       resolveDir: root,
       loader: "ts",
@@ -352,6 +372,68 @@ const rootHeaders = (vercelConfig.headers ?? []).find((entry) => entry.source ==
 const cspHeader = rootHeaders.find((h) => h.key === "Content-Security-Policy")?.value ?? "";
 if (!cspHeader.includes("connect-src 'self' https: wss:")) {
   failures.push("vercel.json CSP connect-src must permit 'self' https: wss: for REST and Socket.IO backends");
+}
+if (cspHeader.includes("supabase")) {
+  failures.push("vercel.json CSP must not reference legacy supabase domains");
+}
+
+const mainTsxSrc = readText("src/main.tsx");
+expectIncludes("src/main.tsx", mainTsxSrc, "RootErrorBoundary");
+const rootBoundarySrc = readText("src/components/portal/RootErrorBoundary.tsx");
+expectIncludes("src/components/portal/RootErrorBoundary.tsx", rootBoundarySrc, "getDerivedStateFromError");
+
+expectIncludes("src/features/auth/SignInPage.tsx", signInSrc, "otpVerifyLimiter");
+expectIncludes("src/features/auth/SignInPage.tsx", signInSrc, "totpVerifyLimiter");
+expectIncludes("src/features/auth/SignInPage.tsx", signInSrc, "requestTimeoutSignal");
+
+const ciWorkflowSrc = readText(".github/workflows/ci.yml");
+expectIncludes(".github/workflows/ci.yml", ciWorkflowSrc, "npm run verify");
+expectIncludes(".github/workflows/ci.yml", ciWorkflowSrc, "npm run audit");
+
+// Runtime hardening checks (CSRF headers, timeouts, error status + retry backoff, money integer safety)
+const postHeadersNoCookie = restWithVersionPrefix.buildPortalHeaders(undefined, false, "POST");
+if (postHeadersNoCookie["X-Requested-With"] !== "XMLHttpRequest") {
+  failures.push("buildPortalHeaders must attach X-Requested-With on state-changing HTTP methods");
+}
+globalThis.document = { cookie: "other=1; XSRF-TOKEN=csrf_test_token_123" };
+try {
+  const postHeadersWithCsrf = restWithVersionPrefix.buildPortalHeaders(undefined, false, "POST");
+  if (postHeadersWithCsrf["X-CSRF-Token"] !== "csrf_test_token_123") {
+    failures.push("buildPortalHeaders must forward XSRF-TOKEN cookie as X-CSRF-Token on POST requests");
+  }
+  const getHeaders = restWithVersionPrefix.buildPortalHeaders(undefined, false, "GET");
+  if ("X-CSRF-Token" in getHeaders || "X-Requested-With" in getHeaders) {
+    failures.push("GET headers must not attach mutation-only CSRF headers");
+  }
+} finally {
+  delete globalThis.document;
+}
+
+if (!restWithVersionPrefix.requestTimeoutSignal(5000)) {
+  failures.push("requestTimeoutSignal must return an AbortSignal in Node 22 / modern browsers");
+}
+
+const err403 = restWithVersionPrefix.portalError("Forbidden", 403);
+const err429 = restWithVersionPrefix.portalError("Too many requests", 429);
+const err503 = restWithVersionPrefix.portalError("Service unavailable", 503);
+if (err403.name !== "PortalError" || err403.status !== 403) {
+  failures.push("portalError must set name='PortalError' and preserve numeric HTTP status");
+}
+if (restWithVersionPrefix.shouldRetryQuery(0, err403) !== false) {
+  failures.push("shouldRetryQuery must not retry permanent 4xx responses (403)");
+}
+if (restWithVersionPrefix.shouldRetryQuery(0, err429) !== true || restWithVersionPrefix.shouldRetryQuery(0, err503) !== true) {
+  failures.push("shouldRetryQuery must retry transient 429/503 responses");
+}
+if (restWithVersionPrefix.shouldRetryQuery(2, err503) !== false || restWithVersionPrefix.queryRetryDelay(1) !== 2000) {
+  failures.push("shouldRetryQuery must stop after 2 retries and use exponential backoff");
+}
+if (restWithVersionPrefix.parseMajorToMinor("-100") !== null || restWithVersionPrefix.parseMajorToMinor("999999999999999999") !== null) {
+  failures.push("parseMajorToMinor must reject negative values and unsafe integer overflows");
+}
+const otpTestLimiter = restWithVersionPrefix.createRateLimiter(2, 60_000);
+if (otpTestLimiter.take() !== 0 || otpTestLimiter.take() !== 0 || otpTestLimiter.take() <= 0) {
+  failures.push("createRateLimiter must allow within limit and return positive cooldown after burst");
 }
 
 readText("docs/BACKEND-ALIGNMENT.md");
