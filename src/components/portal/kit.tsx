@@ -1,12 +1,12 @@
 import { Link } from "react-router-dom";
 import { motion, useReducedMotion } from "framer-motion";
-import { AlertTriangle, ArrowLeft, Clock, RotateCw } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Clock, PlugZap, RotateCw } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { formatMoney, type Currency } from "@/lib/money";
 import { readSla, readDeadline, type SlaReading } from "@/lib/sla";
 import { useNow } from "@/lib/use-now";
 import { Button } from "@/components/ui/button";
-import { toUserError } from "@/lib/user-error";
+import { isNotConnected, toUserError } from "@/lib/user-error";
 
 const EASE = [0.16, 1, 0.3, 1] as const;
 
@@ -170,6 +170,17 @@ export function EmptyState({ icon, title, body, action, className }: { icon?: Re
 }
 
 export function ErrorState({ error, onRetry, className }: { error: unknown; onRetry?: () => void; className?: string }) {
+  if (isNotConnected(error)) {
+    return (
+      <div className={cn("flex flex-col items-center justify-center px-6 py-12 text-center", className)}>
+        <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-surface-2 text-ink-muted" aria-hidden="true">
+          <PlugZap className="h-5 w-5" />
+        </span>
+        <p className="text-[15px] font-bold text-ink">Not connected yet</p>
+        <p className="mt-1 max-w-sm text-[13px] text-ink-muted">The server does not support this part yet. It will fill in on its own once it does.</p>
+      </div>
+    );
+  }
   return (
     <div className={cn("flex flex-col items-center justify-center px-6 py-12 text-center", className)}>
       <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-danger-bg text-danger-ink" aria-hidden="true">

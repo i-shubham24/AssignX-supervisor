@@ -36,17 +36,20 @@ export function ChatThread({ project, channel, className }: { project: Project; 
   const [files, setFiles] = useState<File[]>([]);
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
   const readOnly = project.status === "completed" || project.status === "cancelled";
-  // Mirrors the backend posting rules, so nobody sees a composer that will refuse them.
+  // Same rules as the backend (ChatAccessService): QQD posts in both chats, Support only in
+  // the client chat, a supervisor only on projects assigned to them. When the backend told us
+  // what this person may post (live chat-only projects), that answer wins.
+  const serverCanSend = project.chat_can_send?.[channel];
   const blockedReason =
-    channel === "internal" && me.segment === "support"
-      ? "Support can read this chat but not post."
-      : channel === "internal" && me.segment === "qqd"
-        ? "QQD can read this chat but not post."
-        : me.segment === "qqd" && project.supervisor_id
-          ? "The supervisor runs this chat now."
-          : me.segment === "supervisor" && project.supervisor_id !== me.id
-            ? "Only the assigned supervisor can post."
-            : null;
+    serverCanSend !== undefined
+      ? serverCanSend
+        ? null
+        : "You can read this chat but not post."
+      : channel === "internal" && me.segment === "support"
+        ? "Support can read this chat but not post."
+        : me.segment === "supervisor" && project.supervisor_id !== me.id
+          ? "Only the assigned supervisor can post."
+          : null;
 
   const send = useAction(
     (body: string) => {

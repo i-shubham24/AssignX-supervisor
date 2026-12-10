@@ -14,6 +14,7 @@ import { Field, Input } from "@/components/ui/field";
 import { cn } from "@/lib/cn";
 import { toUserError } from "@/lib/user-error";
 import { toast } from "sonner";
+import { SupervisorScene } from "./SupervisorScene";
 
 /** Client-side UX brake against accidental OTP/2FA brute-force bursts; server enforces hard lockout. */
 const otpRequestLimiter = createRateLimiter(5, 60_000);
@@ -379,88 +380,9 @@ function Showcase() {
         ))}
       </div>
 
-      <div className="relative mt-auto h-[300px]">
-        <AnimatePresence mode="wait">
-          <motion.div key={slide.role} initial={reduce ? false : { opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} exit={reduce ? undefined : { opacity: 0, y: 24 }} transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }} className="absolute inset-x-0 bottom-0">
-            {i === 0 ? <QuoteMock /> : i === 1 ? <DoerMock /> : <TicketMock />}
-          </motion.div>
-        </AnimatePresence>
+      <div className="relative -mx-4 mt-auto h-[400px]">
+        <SupervisorScene kind={i === 0 ? "quote" : i === 1 ? "doer" : "ticket"} />
       </div>
     </aside>
-  );
-}
-
-const mockCard = "rounded-2xl bg-surface p-4 text-left shadow-[0_18px_40px_-18px_rgba(120,40,20,0.45)] ring-1 ring-black/5";
-
-function QuoteMock() {
-  return (
-    <div className="mx-auto w-[86%]">
-      <div className={cn(mockCard, "relative z-10")}>
-        <div className="flex items-center gap-2 text-[11px]">
-          <span className="font-mono font-medium text-ink-3">AX-001284</span>
-          <span className="rounded-md bg-[#fdf0f7] px-1.5 py-0.5 font-semibold text-[#a3306f]">Design</span>
-          <span className="ml-auto rounded-md bg-warning-bg px-1.5 py-0.5 font-semibold text-warning-ink">12m left</span>
-        </div>
-        <div className="mt-2 text-[14px] font-bold text-ink">Logo and brand kit for a coffee roaster</div>
-        <div className="mt-3 grid grid-cols-3 gap-2 text-[11px]">
-          <div className="rounded-lg bg-surface-2 p-2"><div className="text-ink-3">Quote</div><div className="font-bold text-ink">₹24,000</div></div>
-          <div className="rounded-lg bg-surface-2 p-2"><div className="text-ink-3">Delivery</div><div className="font-bold text-ink">3 days</div></div>
-          <div className="rounded-lg bg-surface-2 p-2"><div className="text-ink-3">Doers get</div><div className="font-bold text-success-ink">₹7,920</div></div>
-        </div>
-      </div>
-      <div className={cn(mockCard, "-mt-2 mx-6 rounded-b-none pb-6")}>
-        <div className="flex items-center justify-between text-[12px]">
-          <span className="font-semibold text-ink-2">Typical for brand kits</span>
-          <span className="font-mono text-ink-3">₹14,000 to ₹40,000</span>
-        </div>
-        <div className="mt-2 h-1.5 rounded-full bg-subtle"><div className="h-full w-[58%] rounded-full bg-primary" /></div>
-      </div>
-    </div>
-  );
-}
-
-function DoerMock() {
-  return (
-    <div className="mx-auto w-[86%]">
-      <div className={cn(mockCard, "relative z-10")}>
-        <div className="flex items-center gap-3">
-          <span className="flex h-9 w-9 items-center justify-center rounded-full bg-doer-light font-mono text-[11px] font-bold text-doer-ink">L3</span>
-          <div className="min-w-0 flex-1">
-            <div className="font-mono text-[12.5px] font-bold text-ink">R-1003</div>
-            <div className="text-[11.5px] text-ink-3">UI and UX design · 38 done</div>
-          </div>
-          <span className="rounded-full bg-success-bg px-2 py-0.5 text-[11px] font-semibold text-success-ink">Accepted</span>
-        </div>
-        <div className="mt-3 flex items-center justify-between text-[11.5px]">
-          <span className="text-ink-3">Client sees</span>
-          <span className="font-semibold text-ink-2">Design Expert</span>
-        </div>
-      </div>
-      <div className={cn(mockCard, "-mt-2 mx-6 rounded-b-none pb-6")}>
-        <div className="flex items-center justify-between text-[12px]">
-          <span className="font-semibold text-ink-2">Landing page UI</span>
-          <span className="font-bold text-ink">60%</span>
-        </div>
-        <div className="mt-2 h-1.5 rounded-full bg-subtle"><div className="h-full w-[60%] rounded-full bg-doer" /></div>
-      </div>
-    </div>
-  );
-}
-
-function TicketMock() {
-  return (
-    <div className="mx-auto w-[86%]">
-      <div className={cn(mockCard, "relative z-10")}>
-        <div className="flex items-center gap-2 text-[11px]">
-          <span className="font-mono font-medium text-ink-3">SUP-000412</span>
-          <span className="ml-auto rounded-full bg-warning-bg px-2 py-0.5 font-semibold text-warning-ink">High</span>
-        </div>
-        <div className="mt-2 text-[14px] font-bold text-ink">Posters use the wrong brand colour</div>
-        <div className="mt-3 rounded-xl rounded-bl-sm bg-surface-2 px-3 py-2 text-[12px] text-ink-2">The purple isn't our colour. I haven't approved yet.</div>
-      </div>
-      <div className={cn(mockCard, "-mt-2 mx-6 rounded-b-none pb-6")}>
-        <div className="ml-auto w-fit rounded-xl rounded-br-sm bg-ink px-3 py-2 text-[12px] text-inverse">Thanks. The fix is on its way today.</div>
-      </div>
-    </div>
   );
 }

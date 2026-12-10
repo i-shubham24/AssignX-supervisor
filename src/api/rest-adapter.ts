@@ -22,12 +22,15 @@ import { normalizeCategorySlug } from "@/lib/rest-auth";
 import { portalError } from "@/lib/user-error";
 import type {
   Attachment,
+  CategorySlug,
   Channel,
   HeldItem,
   HeldReason,
   Message,
   MessageState,
   PortalNotification,
+  Project,
+  ProjectDoer,
   ProjectStatus,
   SenderRole,
 } from "@/types/domain";
@@ -85,6 +88,20 @@ interface NestHeldResponse {
 interface NestMessagesResponse {
   channel?: Channel;
   messages?: NestMessage[];
+  hasMore?: boolean;
+  nextCursor?: string | null;
+}
+
+/** `GET /projects/:id/chat` (ChatService.getChatMeta). */
+interface NestChatMeta {
+  projectId: string;
+  projectCode: string;
+  title: string;
+  status: string;
+  readOnly: boolean;
+  canModerate: boolean;
+  channels: { client: { canRead: boolean; canSend: boolean }; internal: { canRead: boolean; canSend: boolean } };
+  participants: Array<{ role: string; label: string | null; isYou?: boolean; doerCode?: string | null; userId?: string; name?: string | null }>;
 }
 
 interface NestNotificationsResponse {
@@ -106,14 +123,23 @@ function mapMessageState(status: NestMessage["status"]): MessageState {
   return "delivered";
 }
 
+const PROJECT_STATUSES: ProjectStatus[] = [
+  "draft",
+  "under_review",
+  "awaiting_quote",
+  "awaiting_payment",
+  "in_progress",
+  "in_review",
+  "delivered",
+  "revision_requested",
+  "completed",
+  "cancelled",
+];
+
+/** Backend `ProjectStatus` values arrive uppercase; the portal uses the same 10, lowercased. */
 function mapProjectStatus(raw?: string): ProjectStatus {
-  const s = (raw ?? "in_progress").trim().toLowerCase();
-  if (s === "awaiting_quote" || s === "awaiting_payment" || s === "in_progress" || s === "in_review" || s === "delivered" || s === "completed" || s === "cancelled") {
-    return s;
-  }
-  if (s === "under_review") return "in_review";
-  if (s === "revision_requested") return "in_progress";
-  return "in_progress";
+  const s = (raw ?? "").trim().toLowerCase() as ProjectStatus;
+  return PROJECT_STATUSES.includes(s) ? s : "in_progress";
 }
 
 function mapAttachment(a: NestAttachment): Attachment {
@@ -145,7 +171,7 @@ function mapNestMessage(m: NestMessage): Message {
     sender_role: m.sender.role,
     sender_label: senderLabel,
     sender_id: m.sender.userId ?? null,
-    discipline: null,
+    discipline: m.sender.role === "expert" ? categoryFromExpertLabel(m.sender.label) : null,
     body: m.body,
     state: mapMessageState(m.status),
     held_reason: m.heldReason ?? m.moderation?.heldReason ?? null,
@@ -164,8 +190,125 @@ export async function fetchRestMessages(projectId: string, channel: Channel): Pr
     channel === "internal"
       ? `/api/projects/${encodeURIComponent(projectId)}/internal-messages`
       : `/api/projects/${encodeURIComponent(projectId)}/messages`;
-  const res = await call<NestMessagesResponse>(GET(path), noopDemo);
-  return (res.messages ?? []).map(mapNestMessage);
+  // The backend pages 100 at most, newest page first, oldest first inside a page.
+  // Walk back a few pages so long projects show their real history, not just the tail.
+  const pages: NestMessage[][] = [];
+  let before: string | null = null;
+  for (let i = 0; i < HISTORY_MAX_PAGES; i++) {
+    const query: string = `?limit=100${before ? `&before=${encodeURIComponent(before)}` : ""}`;
+    const res: NestMessagesResponse = await call<NestMessagesResponse>(GET(path + query), noopDemo);
+    pages.unshift(res.messages ?? []);
+    if (!res.hasMore || !res.nextCursor) break;
+    before = res.nextCursor;
+  }
+  return pages.flat().map(mapNestMessage);
+}
+
+const HISTORY_MAX_PAGES = 5;
+
+/** Backend discipline words (chat.constants CATEGORY_DISCIPLINE) to portal categories. */
+const DISCIPLINE_TO_CATEGORY: Record<string, CategorySlug> = {
+  development: "website_development",
+  design: "ui_ux_design",
+  media: "video_editing",
+  automation: "ai_automation",
+  marketing: "digital_marketing",
+  writing: "content_writing",
+};
+
+function categoryFromExpertLabel(label: string | null | undefined): CategorySlug {
+  const word = (label ?? "").replace(/\s*expert$/i, "").trim().toLowerCase();
+  return DISCIPLINE_TO_CATEGORY[word] ?? "other";
+}
+
+/**
+ * Until the backend has `GET /portal/projects/:id`, build the smallest honest project from
+ * the chat endpoint so staff can still open a project's chats (for example from the held
+ * queue). Everything the chat endpoint does not know is left empty and the screen hides it.
+ */
+export async function fetchRestChatProject(projectId: string): Promise<Project> {
+  const meta = await call<NestChatMeta>(GET(`/api/projects/${encodeURIComponent(projectId)}/chat`), noopDemo);
+  const status = mapProjectStatus(meta.status);
+  const experts = meta.participants.filter((x) => x.role === "expert");
+  const category = experts.length ? categoryFromExpertLabel(experts[0]!.label) : "other";
+  const now = new Date().toISOString();
+  const doers: ProjectDoer[] = experts.map((x, i) => ({
+    id: `${meta.projectId}-expert-${i}`,
+    project_id: meta.projectId,
+    doer_id: x.userId ?? `expert-${i}`,
+    doer_code: x.doerCode ?? x.label ?? "Expert",
+    discipline: categoryFromExpertLabel(x.label),
+    payout_amount_inr: 0,
+    scope_note: null,
+    working_link: null,
+    offered_at: now,
+    offer_expires_at: now,
+    accepted_at: null,
+    status: "accepted",
+    decline_reason: null,
+    liability_decision: null,
+    partial_payout_inr: null,
+    payout_status: "pending",
+    required_module_id: null,
+    workspace_identity: null,
+  }));
+  return {
+    id: meta.projectId,
+    code: meta.projectCode,
+    client: { id: "", display_name: "Client", segment: "individual", country: "", currency: "INR", projects_count: 0 },
+    category,
+    title: meta.title,
+    description: "",
+    category_answers: [],
+    urgency: "standard",
+    deadline_utc: null,
+    status,
+    quote_amount: null,
+    quote_currency: "INR",
+    quote_amount_inr: null,
+    quote_note: null,
+    delivery_duration_hours: null,
+    quote_expires_at: null,
+    quote_sent_at: null,
+    credits_applied_inr: 0,
+    expected_doer_cost_inr: null,
+    margin_inr: null,
+    qqd_id: null,
+    supervisor_id: null,
+    supervisor_assigned_at: null,
+    progress_percent: null,
+    progress_label: null,
+    progress_updated_at: null,
+    flag_count: 0,
+    revision_count: 0,
+    qc_bounce_count: 0,
+    last_bounce_reason: null,
+    client_revision_reason: null,
+    paid_at: null,
+    delivered_at: null,
+    approved_at: null,
+    payout_released_at: null,
+    cancelled_at: null,
+    cancellation_reason: null,
+    created_at: now,
+    updated_at: now,
+    doers,
+    failed_offer_count: 0,
+    in_open_pool: false,
+    self_assigned: false,
+    qc: null,
+    delivery_note: null,
+    attachments: [],
+    flags: [],
+    unread_client: 0,
+    unread_internal: 0,
+    held_count: 0,
+    chat_only: true,
+    chat_can_send: {
+      client: !meta.readOnly && meta.channels.client.canSend,
+      internal: !meta.readOnly && meta.channels.internal.canSend,
+    },
+  };
 }
 
 async function uploadRestChatAttachment(projectId: string, file: File): Promise<string> {

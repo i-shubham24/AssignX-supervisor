@@ -38,7 +38,17 @@ export interface Operator {
 /* Catalogue                                                           */
 /* ------------------------------------------------------------------ */
 
-export type CategorySlug = "writing" | "design" | "creative" | "it" | "ai" | "marketing" | "security" | "research" | "other";
+/** Same 9 values as the backend's Prisma `WorkCategory` enum, lowercased. */
+export type CategorySlug =
+  | "website_development"
+  | "mobile_app_development"
+  | "ui_ux_design"
+  | "graphic_design"
+  | "video_editing"
+  | "ai_automation"
+  | "digital_marketing"
+  | "content_writing"
+  | "other";
 
 export type Urgency = "standard" | "express" | "urgent";
 
@@ -46,12 +56,16 @@ export type Urgency = "standard" | "express" | "urgent";
 /* Projects                                                            */
 /* ------------------------------------------------------------------ */
 
+/** Same 10 values as the backend's Prisma `ProjectStatus` enum, lowercased. */
 export type ProjectStatus =
+  | "draft"
+  | "under_review"
   | "awaiting_quote"
   | "awaiting_payment"
   | "in_progress"
   | "in_review"
   | "delivered"
+  | "revision_requested"
   | "completed"
   | "cancelled";
 
@@ -225,6 +239,13 @@ export interface Project {
   held_count: number;
   client_thread_id?: string | null;
   internal_thread_id?: string | null;
+  /**
+   * Live mode only, while the backend has no portal project endpoint: the project was built
+   * from `GET /projects/:id/chat`, so only the chats are real. Screens hide everything else.
+   */
+  chat_only?: boolean;
+  /** What the backend says this person may post, per channel (from the same chat endpoint). */
+  chat_can_send?: { client: boolean; internal: boolean };
 }
 
 export interface Flag {

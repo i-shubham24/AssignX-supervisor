@@ -20,16 +20,17 @@ import { HOUR, MINUTE } from "./datetime";
 
 /* Categories (PRD 3.3, 4.4) ------------------------------------------ */
 
+/** Labels from the backend (WorkService.getCategories), expert names from chat.constants CATEGORY_DISCIPLINE. */
 export const CATEGORIES: Record<CategorySlug, { label: string; short: string; expert: string }> = {
-  writing: { label: "Writing & Content", short: "Writing", expert: "Writing Expert" },
-  design: { label: "Design", short: "Design", expert: "Design Expert" },
-  creative: { label: "Creative & Media", short: "Media", expert: "Media Expert" },
-  it: { label: "IT & Software", short: "Software", expert: "Development Expert" },
-  ai: { label: "AI Agents & Automations", short: "Automation", expert: "Automation Expert" },
-  marketing: { label: "Marketing", short: "Marketing", expert: "Marketing Expert" },
-  security: { label: "Cyber Security", short: "Security", expert: "Security Expert" },
-  research: { label: "Research & Business", short: "Research", expert: "Research Expert" },
-  other: { label: "Something Else", short: "Other", expert: "Expert" },
+  website_development: { label: "Website Development", short: "Website", expert: "Development Expert" },
+  mobile_app_development: { label: "Mobile App Development", short: "Mobile app", expert: "Development Expert" },
+  ui_ux_design: { label: "UI/UX Design", short: "UI/UX", expert: "Design Expert" },
+  graphic_design: { label: "Graphic Design", short: "Graphics", expert: "Design Expert" },
+  video_editing: { label: "Video Editing", short: "Video", expert: "Media Expert" },
+  ai_automation: { label: "AI & Automation", short: "Automation", expert: "Automation Expert" },
+  digital_marketing: { label: "Digital Marketing", short: "Marketing", expert: "Marketing Expert" },
+  content_writing: { label: "Content Writing", short: "Writing", expert: "Writing Expert" },
+  other: { label: "Other", short: "Other", expert: "Expert" },
 };
 
 export const CATEGORY_SLUGS = Object.keys(CATEGORIES) as CategorySlug[];
@@ -59,14 +60,23 @@ export const SEGMENTS: Record<Segment, { label: string; long: string; blurb: str
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger" | "violet" | "primary";
 
 export const STATUS: Record<ProjectStatus, { label: string; client: string; tone: Tone }> = {
+  draft: { label: "Draft", client: "Draft", tone: "neutral" },
+  // The backend's create flow starts here: submitted, nobody has quoted yet.
+  under_review: { label: "New request", client: "Under review", tone: "warning" },
   awaiting_quote: { label: "Awaiting quote", client: "Preparing your quote", tone: "warning" },
   awaiting_payment: { label: "Awaiting payment", client: "Quote ready", tone: "info" },
   in_progress: { label: "In progress", client: "In progress", tone: "primary" },
   in_review: { label: "Quality check", client: "Final checks", tone: "violet" },
   delivered: { label: "Delivered", client: "Ready for approval", tone: "info" },
+  revision_requested: { label: "Changes requested", client: "Changes in progress", tone: "danger" },
   completed: { label: "Completed", client: "Completed", tone: "success" },
   cancelled: { label: "Cancelled", client: "Cancelled", tone: "neutral" },
 };
+
+/** Backend statuses that mean "nobody has quoted yet" (the create flow starts at under_review). */
+export const isAwaitingQuoteStatus = (s: ProjectStatus) => s === "under_review" || s === "awaiting_quote";
+/** Backend statuses that mean work is underway (a revision request sends work back to it). */
+export const isWorkingStatus = (s: ProjectStatus) => s === "in_progress" || s === "revision_requested";
 
 export const URGENCY: Record<Urgency, { label: string; tone: Tone; rank: number }> = {
   urgent: { label: "Urgent", tone: "danger", rank: 0 },
@@ -116,60 +126,60 @@ export const QUOTE_CURRENCY = "INR" as const;
 /* TDS and reserve (PRD 14.5, 14.6) ------------------------------------ */
 
 export const TDS_RATE_PERCENT = 10;
-/** Section 194J annual threshold, INR paise. Configurable in AdminX. */
-export const TDS_THRESHOLD_INR = 30_000_00;
+/** Section 194J annual threshold (Rs 50,000 from FY 2025-26), INR paise. Matches the backend tds.thresholdPaise default. */
+export const TDS_THRESHOLD_INR = 50_000_00;
 export const RESERVE_PERCENT_OF_MARGIN = 10;
 
-/* QC checklists (PRD 11.2) -------------------------------------------- */
+/* QC checklists -------------------------------------------- */
 
 export const QC_CHECKLISTS: Record<CategorySlug, { id: string; label: string }[]> = {
-  writing: [
-    { id: "brief", label: "Brief coverage" },
-    { id: "report", label: "Originality and AI report attached" },
-    { id: "facts", label: "Factual accuracy" },
-    { id: "tone", label: "Tone match" },
-    { id: "format", label: "Formatting" },
-  ],
-  design: [
-    { id: "source", label: "Editable source files present" },
-    { id: "licensed", label: "Licensed assets only" },
-    { id: "formats", label: "Required formats and resolutions" },
-    { id: "brand", label: "Brand consistency" },
-  ],
-  creative: [
-    { id: "licensed", label: "Licensed music and footage" },
-    { id: "export", label: "Export quality" },
-    { id: "aspect", label: "Format and aspect ratio" },
-    { id: "audio", label: "Audio levels" },
-  ],
-  it: [
+  website_development: [
     { id: "tested", label: "Functionality tested" },
     { id: "review", label: "Code reviewed" },
     { id: "security", label: "Basic security checks" },
     { id: "handover", label: "Documentation and handover" },
   ],
-  ai: [
+  mobile_app_development: [
+    { id: "tested", label: "Tested on the target devices" },
+    { id: "review", label: "Code reviewed" },
+    { id: "security", label: "Basic security checks" },
+    { id: "store", label: "Store build and handover notes" },
+  ],
+  ui_ux_design: [
+    { id: "source", label: "Editable source files present" },
+    { id: "flows", label: "All agreed screens and flows covered" },
+    { id: "states", label: "Empty, error and loading states shown" },
+    { id: "brand", label: "Brand consistency" },
+  ],
+  graphic_design: [
+    { id: "source", label: "Editable source files present" },
+    { id: "licensed", label: "Licensed assets only" },
+    { id: "formats", label: "Required formats and resolutions" },
+    { id: "brand", label: "Brand consistency" },
+  ],
+  video_editing: [
+    { id: "licensed", label: "Licensed music and footage" },
+    { id: "export", label: "Export quality" },
+    { id: "aspect", label: "Format and aspect ratio" },
+    { id: "audio", label: "Audio levels" },
+  ],
+  ai_automation: [
     { id: "e2e", label: "End-to-end run tested" },
     { id: "credentials", label: "Credentials handled safely" },
     { id: "errors", label: "Error handling present" },
     { id: "handover", label: "Handover documentation" },
   ],
-  marketing: [
+  digital_marketing: [
     { id: "goal", label: "Deliverables match the stated goal" },
     { id: "sources", label: "Data sources verified" },
     { id: "access", label: "Account access returned" },
   ],
-  research: [
-    { id: "sources", label: "Sources verified" },
-    { id: "accuracy", label: "Data accuracy" },
-    { id: "originality", label: "Originality report where prose" },
-    { id: "conclusions", label: "Conclusions supported" },
-  ],
-  security: [
-    { id: "scope", label: "Testing stayed inside the agreed scope" },
-    { id: "findings", label: "Findings ranked by risk" },
-    { id: "repro", label: "Steps to reproduce for each finding" },
-    { id: "fixes", label: "Fix advice included" },
+  content_writing: [
+    { id: "brief", label: "Brief coverage" },
+    { id: "report", label: "Originality and AI report attached" },
+    { id: "facts", label: "Factual accuracy" },
+    { id: "tone", label: "Tone match" },
+    { id: "format", label: "Formatting" },
   ],
   other: [],
 };

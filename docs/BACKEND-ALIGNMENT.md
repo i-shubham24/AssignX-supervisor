@@ -38,3 +38,37 @@ All surfaces standardize on the **NestJS 11 + TypeScript + Prisma 6 + PostgreSQL
 3. **Wire shape alignment**: Portal DTOs in `assignX-backend/documentation/backend-audit/backend-tickets.md` were drafted assuming no portal frontend existed (`camelCase`), whereas `AssignX Supervisor` screens expect `snake_case` `src/types/domain.ts` (or extend `rest-adapter.ts` as controllers land).
 4. **Database sharing between AssignX & Dolancer**: Ensure `Dolancer-backend` connects to the **same PostgreSQL schema** (or shares project/chat/ledger tables and Socket.IO Redis adapter) as `assignX-backend` so client projects, chat screening/moderation, and payouts remain single-source-of-truth.
 5. **Category enum & live email OTP**: Align Prisma `WorkCategory` slugs with the 9 PRD categories and enable `CHAT_SCREENING_ENABLED=true` + Resend OTP email delivery before production launch.
+
+## 5. Check on 2026-12-10
+
+Checked against `assignX-backend` `828bb41`, `Dolancer` `6d939ff`, `assign-X` `feature-backend-api-integration` `74aa19d`.
+
+**Matches:** auth request-code, verify-code, 2fa/validate, refresh, logout and me (bodies and responses); chat history, send, attachment upload and download; held queue and moderate (`{ action }`); notifications list, read and read-all; Socket.IO `/chat` handshake, rooms and all 7 events; chat labels (Coordinator to clients, Supervisor to doers, "[Discipline] Expert").
+
+**Direction since 2026-12-10:** where the PRD and `assignX-backend` disagree, the portal follows the backend. The PM's 33/33/34 split and INR-only rule stay.
+
+**Fixed in the portal:**
+- Categories are now the backend's 9 `WorkCategory` values (labels from `GET /work/categories`, expert names from `chat.constants`).
+- Project statuses are now the backend's 10 `ProjectStatus` values. `under_review` ("New request") counts as waiting for a quote; `revision_requested` ("Changes requested") counts as work underway.
+- Chat posting follows `ChatAccessService`: QQD may post in both chats, Support only in the client chat, a supervisor only on assigned projects. In live mode the portal uses the backend's own `canSend` answer.
+- A route the backend does not have yet (`404 Cannot GET ...`) shows a calm "Not connected yet" panel, with no retries and no polling, instead of an error.
+- Live projects open from `GET /projects/:id/chat` until `/portal/projects/:id` exists, so staff can work the chats (both channels) from the held queue.
+- Chat history walks back older pages (`?before=`), up to 500 messages, instead of showing only the newest 50.
+- The socket refreshes the token and reconnects after `chat:error` 401.
+
+**Backend gaps that affect the portal:**
+1. Only 6 of the portal's 77 calls exist. Everything for quotes, assignment, offers, QC, delivery, payouts, refunds, tickets for staff, doers and training is missing. `/portal/me` is missing too (the portal falls back to `/auth/me`).
+2. Security: `/auth/verify-code` gives full tokens even when the account has 2FA on, so staff can skip the authenticator code by signing in with an email code.
+3. The notifications service creates sample notifications ("Milestone 2 Deliverables Ready", "Arjun Mehta posted...") for any account with none. Staff would see them in the live portal.
+4. `/users/me/notification-preferences` reads and writes the client profile; saving it as staff would create a client profile with a referral code. The portal does not call it; staff need their own preferences endpoint.
+5. `CORS_ORIGINS` default still lacks `http://localhost:3200` and the portal's Vercel origin.
+6. Tickets are requester-only (`GET /tickets` returns the caller's own tickets, plus a seeded sample). Support needs a staff view of all tickets.
+7. Payments: see `PAYMENTS-ALIGNMENT.md` (no supervisor 33%, no doer pool cap, multi-currency).
+8. `queue:changed` and `project:updated` socket events are not sent yet, so portal queues refresh by polling only.
+
+**Dolancer (our repo) issues found:**
+1. Chat reads flat `senderId`, `senderLabel`, `senderRole`, but the backend sends a nested `sender { role, label, isOwn }`. In live mode every message shows as someone else's and without a label. Use `sender.isOwn` and `sender.label`.
+2. Tax copy says "10% over Rs 30,000" in StatCards, PayoutsPage and ClaimDrawer. The portal and backend now use Rs 50,000.
+3. About 40 `/doer/*` endpoints it calls do not exist on the backend yet (expected, `DO-*` tickets).
+
+**assign-X client app:** calls `/users/me/payment-methods`, which the backend has removed (PAY-00, Q21). Its integration branch has not been updated since 2026-11-10, so project, chat and payment screens are still on mock data.

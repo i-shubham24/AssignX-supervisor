@@ -53,6 +53,7 @@ import {
   SLA,
   TDS_RATE_PERCENT,
   TDS_THRESHOLD_INR,
+  isAwaitingQuoteStatus,
 } from "@/lib/config";
 import { HOUR } from "@/lib/datetime";
 import { portalError } from "@/lib/user-error";
@@ -508,7 +509,7 @@ export function sendQuote(projectId: string, input: QuoteInput, actorId: string)
   assertSegment(actorId, "qqd"); // FR-SV-002
   const p = mustProject(projectId);
   const updating = p.status === "awaiting_payment";
-  if (p.status !== "awaiting_quote" && !updating) throw portalError("This project can't be quoted now.");
+  if (!isAwaitingQuoteStatus(p.status) && !updating) throw portalError("This project can't be quoted now.");
   if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw portalError("Enter a quote amount above zero.");
   if (input.currency !== QUOTE_CURRENCY) throw portalError("Quotes are in INR for now.");
   if (!Number.isFinite(input.delivery_duration_hours) || input.delivery_duration_hours <= 0 || input.delivery_duration_hours > 8760) {
@@ -874,7 +875,7 @@ export function deliver(projectId: string, note: string, actorId: string) {
   if (p.status !== "in_review") throw portalError("Only work in final checks can be delivered.");
   if (!qcComplete(p.category, p.qc)) throw portalError("Complete every QC check before delivering.");
   if (!p.attachments.some((a) => a.kind === "deliverable")) throw portalError("Upload at least one deliverable file.");
-  if (p.category === "writing" && !p.attachments.some((a) => a.kind === "quality_report")) throw portalError("Attach the originality and AI report for written work.");
+  if (p.category === "content_writing" && !p.attachments.some((a) => a.kind === "quality_report")) throw portalError("Attach the originality and AI report for written work.");
   p.status = "delivered";
   p.delivered_at = nowIso();
   p.delivery_note = cleanText(note, 2000).trim() || null;

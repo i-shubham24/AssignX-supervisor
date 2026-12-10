@@ -1,6 +1,6 @@
 import { env } from "@/lib/env";
 import { clearRestTokens, getRestAccessToken, getRestRefreshToken, setRestTokens } from "@/lib/rest-auth";
-import { portalError } from "@/lib/user-error";
+import { isMissingRouteMessage, notConnectedError, portalError } from "@/lib/user-error";
 
 /**
  * The seam between screens and the NestJS backend (`assignX-backend`).
@@ -183,6 +183,7 @@ export async function call<T>(
     if (!res.ok) {
       const errJson = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
       const msg = Array.isArray(errJson?.message) ? errJson.message.join(". ") : errJson?.message;
+      if (res.status === 404 && isMissingRouteMessage(msg)) throw notConnectedError();
       throw portalError(msg || `${endpoint.method} ${endpoint.path} failed with HTTP ${res.status}`, res.status);
     }
 

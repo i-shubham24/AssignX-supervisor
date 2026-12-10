@@ -56,3 +56,23 @@ export function portalError(message: string, status?: number): PortalError {
   }
   return error;
 }
+
+/**
+ * Status used when the backend has no route for a call yet (NestJS answers
+ * `404 Cannot GET /api/v1/...`). Screens show a calm "not connected yet" state for it
+ * instead of an error, and queries stop retrying and polling.
+ */
+export const NOT_CONNECTED_STATUS = 501;
+
+export function notConnectedError(): PortalError {
+  return portalError("This part is not connected to the server yet.", NOT_CONNECTED_STATUS);
+}
+
+export function isNotConnected(cause: unknown): boolean {
+  return getErrorStatus(cause) === NOT_CONNECTED_STATUS;
+}
+
+/** NestJS's default body for a route that does not exist, as opposed to a missing record. */
+export function isMissingRouteMessage(message: string | undefined): boolean {
+  return typeof message === "string" && /^Cannot (GET|POST|PUT|PATCH|DELETE) \//.test(message);
+}

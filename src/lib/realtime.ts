@@ -3,6 +3,7 @@ import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { io, type Socket } from "socket.io-client";
 import { env } from "./env";
 import { getRestAccessToken } from "./rest-auth";
+import { refreshRestSession } from "@/api/client";
 
 /**
  * Real-time client for NestJS `assignX-backend` Socket.IO `/chat` gateway.
@@ -50,6 +51,21 @@ function invalidateChatEvent(qc: QueryClient, payload: ChatEventPayload | undefi
 }
 
 function attachSocketListeners(socket: Socket): void {
+  // The gateway emits `chat:error` 401 and drops the socket when the access token is bad or
+  // expired. Socket.IO does not reconnect after a server-side drop, so refresh once and retry.
+  let refreshing = false;
+  socket.on("chat:error", (payload: { status?: number }) => {
+    if (payload?.status !== 401 || refreshing) return;
+    refreshing = true;
+    void refreshRestSession()
+      .then((ok) => {
+        if (ok && sharedSocket === socket) socket.connect();
+      })
+      .finally(() => {
+        refreshing = false;
+      });
+  });
+
   socket.on("connect", () => {
     for (const [projectId, count] of joinedProjects.entries()) {
       if (count > 0) socket.emit("chat:join", { projectId });

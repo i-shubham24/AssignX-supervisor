@@ -1,8 +1,9 @@
 import { QueryClient } from "@tanstack/react-query";
-import { getErrorStatus } from "./user-error";
+import { getErrorStatus, isNotConnected } from "./user-error";
 
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
   if (failureCount >= 2) return false;
+  if (isNotConnected(error)) return false;
   const status = getErrorStatus(error);
   if (status !== undefined) {
     // Never retry permanent 4xx errors; allow transient 408 timeout and 429 rate-limit backoff.

@@ -1,4 +1,4 @@
-import { SLA } from "@/lib/config";
+import { isAwaitingQuoteStatus, isWorkingStatus, SLA } from "@/lib/config";
 import type { Project, ProjectDoer } from "@/types/domain";
 
 export const isActiveDoer = (pd: ProjectDoer) => pd.status === "accepted" || pd.status === "completed";
@@ -9,21 +9,21 @@ export const isActiveDoer = (pd: ProjectDoer) => pd.status === "accepted" || pd.
  * endpoint must return the same partitions.
  */
 
-export const isQuoteQueue = (p: Project) => p.status === "awaiting_quote";
+export const isQuoteQueue = (p: Project) => isAwaitingQuoteStatus(p.status);
 export const isAwaitingPayment = (p: Project) => p.status === "awaiting_payment";
-export const isAssignmentQueue = (p: Project) => p.status === "in_progress" && Boolean(p.paid_at) && !p.supervisor_id;
+export const isAssignmentQueue = (p: Project) => isWorkingStatus(p.status) && Boolean(p.paid_at) && !p.supervisor_id;
 
 export const hasActiveDoer = (p: Project) => p.self_assigned || p.doers.some(isActiveDoer);
 export const openOffers = (p: Project) => p.doers.filter((d) => d.status === "offered");
 
 /** Paid, supervised, and no doer has accepted yet. */
-export const isSourcing = (p: Project) => p.status === "in_progress" && Boolean(p.supervisor_id) && !hasActiveDoer(p);
+export const isSourcing = (p: Project) => isWorkingStatus(p.status) && Boolean(p.supervisor_id) && !hasActiveDoer(p);
 
 /** A doer accepted but has no working link, so they cannot start (FR-SV-007). */
-export const needsWorkingLink = (p: Project) => p.status === "in_progress" && p.doers.some((d) => isActiveDoer(d) && !d.working_link);
+export const needsWorkingLink = (p: Project) => isWorkingStatus(p.status) && p.doers.some((d) => isActiveDoer(d) && !d.working_link);
 
-export const isUnderway = (p: Project) => p.status === "in_progress" && hasActiveDoer(p);
-export const isActive = (p: Project) => p.status === "in_progress" || p.status === "in_review";
+export const isUnderway = (p: Project) => isWorkingStatus(p.status) && hasActiveDoer(p);
+export const isActive = (p: Project) => isWorkingStatus(p.status) || p.status === "in_review";
 export const isQc = (p: Project) => p.status === "in_review";
 export const isDelivered = (p: Project) => p.status === "delivered";
 export const openFlags = (p: Project) => p.flags.filter((f) => !f.resolved_at);

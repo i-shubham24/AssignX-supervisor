@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import * as api from "./portal";
 import type { Channel, Segment } from "@/types/domain";
-import { toUserError } from "@/lib/user-error";
+import { isNotConnected, toUserError } from "@/lib/user-error";
 import { useSession } from "@/providers/session";
 import { env } from "@/lib/env";
 
@@ -31,8 +31,12 @@ export const keys = {
 };
 
 // Queues stay fresh via realtime broadcasts in live mode, with a periodic safety net.
-const LIVE = { refetchInterval: env.demoMode ? 30_000 : 60_000 } as const;
-const FAST_LIVE = { refetchInterval: env.demoMode ? 15_000 : 45_000 } as const;
+/** Poll, but stop once the backend says the route does not exist yet. */
+const pollEvery = (ms: number) => ({
+  refetchInterval: (query: { state: { error: unknown } }) => (isNotConnected(query.state.error) ? false : ms),
+});
+const LIVE = pollEvery(env.demoMode ? 30_000 : 60_000);
+const FAST_LIVE = pollEvery(env.demoMode ? 15_000 : 45_000);
 
 export const useOperators = () => useQuery({ queryKey: keys.operators, queryFn: api.fetchOperators });
 /** Projects are scoped to the signed-in operator, and so is their cache key. */

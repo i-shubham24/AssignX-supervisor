@@ -219,7 +219,7 @@ async function runTests() {
     assert(savedQc?.originality_pct === 98 && savedQc?.ai_score_pct === 2, "Originality and AI percentages persisted on QcRecord");
 
     db.addDeliverable(qcTarget.id, "final_deliverable.pdf", "deliverable", supervisor);
-    if (qcTarget.category === "writing") {
+    if (qcTarget.category === "content_writing") {
       db.addDeliverable(qcTarget.id, "originality_report.pdf", "quality_report", supervisor);
     }
 
@@ -234,9 +234,10 @@ async function runTests() {
   // Test 6: Approval, Disbursement & Section 194J TDS
   // -------------------------------------------------------------
   console.log("\n6. Testing Approval, Disbursement & TDS Calculation:");
-  assert(db.computeTds(1_000_000, 500_000) === 0, "TDS is 0 when cumulative FY is below 30,000 INR threshold");
-  assert(db.computeTds(2_800_000, 500_000) === 330_000, "TDS is 10% on full cumulative amount when crossing 30,000 INR threshold");
-  assert(db.computeTds(3_500_000, 500_000) === 50_000, "TDS is 10% on gross when FY before already exceeded threshold");
+  assert(db.computeTds(1_000_000, 500_000) === 0, "TDS is 0 when cumulative FY is below 50,000 INR threshold");
+  assert(db.computeTds(4_800_000, 1_000_000) === 580_000, "TDS is 10% on full cumulative amount when crossing 50,000 INR threshold");
+  assert(db.computeTds(4_800_000, 500_000) === 500_000, "Catch-up TDS on crossing never exceeds the payment itself");
+  assert(db.computeTds(5_500_000, 500_000) === 50_000, "TDS is 10% on gross when FY before already exceeded threshold");
 
   const disbursements = db.read.disbursements();
   assert(disbursements.length > 0, `Disbursement queue has ${disbursements.length} items`);

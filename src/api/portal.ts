@@ -20,6 +20,7 @@ import type {
 } from "@/types/domain";
 import { call, GET, newIdempotencyKey, PATCH, POST } from "./client";
 import { env } from "@/lib/env";
+import { isNotConnected } from "@/lib/user-error";
 import * as restAdapter from "./rest-adapter";
 
 /* Reads ------------------------------------------------------------- */
@@ -28,8 +29,15 @@ export const fetchOperators = () => call(GET("/api/portal/people?kind=operators"
 // The backend scopes by the session; the demo passes the actor explicitly.
 export const fetchProjects = (actor: string, queue = "all") =>
   call(GET(`/api/portal/queues/${encodeURIComponent(queue)}`), () => db.read.projects(actor), 220);
-export const fetchProject = (id: string, actor: string) =>
-  call(GET(`/api/portal/projects/${encodeURIComponent(id)}`), () => db.read.project(id, actor));
+export const fetchProject = async (id: string, actor: string) => {
+  try {
+    return await call(GET(`/api/portal/projects/${encodeURIComponent(id)}`), () => db.read.project(id, actor));
+  } catch (err) {
+    // Live mode before the backend's portal project endpoint lands: open the chats only.
+    if (env.backendMode === "rest" && isNotConnected(err)) return restAdapter.fetchRestChatProject(id);
+    throw err;
+  }
+};
 export const fetchMessages = (projectId: string, channel: Channel) =>
   env.backendMode === "rest"
     ? restAdapter.fetchRestMessages(projectId, channel)

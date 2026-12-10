@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, BadgeCheck, Flag, HandCoins, Link2, ShieldAl
 import { useMe } from "@/providers/session";
 import { useActivity, useDisbursements, useHeld, useOperators, useProjects, useRefunds, useTickets, useVerification } from "@/api/hooks";
 import { formatRelative, HOUR } from "@/lib/datetime";
-import { SLA, TICKET_PRIORITY, TICKET_STATUS, URGENCY } from "@/lib/config";
+import { isWorkingStatus, SLA, TICKET_PRIORITY, TICKET_STATUS, URGENCY } from "@/lib/config";
 import { readSla } from "@/lib/sla";
 import { formatInr, sumMinor } from "@/lib/money";
 import { PageHeader, Panel, SlaClock, EmptyState } from "@/components/portal/kit";
@@ -136,7 +136,7 @@ function SupervisorOverview() {
   }
 
   const loading = projects.isLoading;
-  const underway = mine.filter((p) => p.status === "in_progress" || p.status === "in_review");
+  const underway = mine.filter((p) => isWorkingStatus(p.status) || p.status === "in_review");
 
   const filteredTodos = todos.filter((t) => {
     if (track === "client") return t.track === "client";
@@ -146,7 +146,7 @@ function SupervisorOverview() {
 
   const filteredUnderway = underway.filter((p) => {
     if (track === "client") return p.status === "in_review" || p.flags.length > 0;
-    if (track === "dolancer") return p.status === "in_progress" || isSourcing(p);
+    if (track === "dolancer") return isWorkingStatus(p.status) || isSourcing(p);
     return true;
   });
 
@@ -370,7 +370,7 @@ function QqdOverview() {
             parts={[
               { label: "Quoting", value: quotes.length, className: "bg-warning-dot" },
               { label: "Awaiting payment", value: all.filter((p) => p.status === "awaiting_payment").length, className: "bg-info-dot" },
-              { label: "In progress", value: all.filter((p) => p.status === "in_progress").length, className: "bg-primary" },
+              { label: "In progress", value: all.filter((p) => isWorkingStatus(p.status)).length, className: "bg-primary" },
               { label: "Quality check", value: all.filter((p) => p.status === "in_review").length, className: "bg-violet-dot" },
               { label: "Delivered", value: all.filter((p) => p.status === "delivered").length, className: "bg-success-dot" },
             ]}

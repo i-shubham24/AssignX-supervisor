@@ -10,7 +10,7 @@ import { Field, Input, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { DemoNote, EmptyState, Panel } from "@/components/portal/kit";
 import { SideTag } from "@/components/portal/pills";
-import { FLAG_REASON, FREE_REVISIONS } from "@/lib/config";
+import { FLAG_REASON, FREE_REVISIONS, isWorkingStatus } from "@/lib/config";
 import { formatRelative } from "@/lib/datetime";
 import { env } from "@/lib/env";
 
@@ -28,7 +28,7 @@ export function RevisionBanner({ p }: { p: Project }) {
       </div>
     );
   }
-  if (p.status !== "in_progress" || !p.revision_count || !p.client_revision_reason) return null;
+  if (!isWorkingStatus(p.status) || !p.revision_count || !p.client_revision_reason) return null;
   return (
     <div className="flex gap-3 rounded-2xl border border-warning-dot/35 bg-warning-bg p-4 text-[13px]">
       <RotateCcw className="mt-0.5 h-4 w-4 shrink-0 text-warning-ink" aria-hidden="true" />
@@ -156,7 +156,7 @@ export function ClientDemoBar({ p }: { p: Project }) {
   const paidRev = useAction(() => api.demo.requestPaidRevision(p.id, "Additional layout update beyond free revisions."), { success: "Demo: paid revision requested. QQD can now send an add-on quote." });
   const flag = useAction(() => api.demo.clientFlags(p.id, reason, "I'm not happy with how this is going."), { success: "Demo: client raised a flag." });
   if (!env.demoMode) return null;
-  const live = p.status === "in_progress" || p.status === "in_review" || p.status === "delivered";
+  const live = isWorkingStatus(p.status) || p.status === "in_review" || p.status === "delivered";
   if (!live) return null;
   return (
     <DemoNote>

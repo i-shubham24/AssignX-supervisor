@@ -8,7 +8,7 @@ The internal web app for AssignX staff. One app, three roles, chosen at sign-in:
 - **Supervisor**: finds doers, sets up their workspace, reviews work and delivers it.
 - **Support**: handles complaints and recommends refunds.
 
-The spec is the PRD (AssignExperts Platform PRD v1.0, section 11). Where the current backend differs, the portal follows the PRD and the gap is listed in `BACKEND-CONTRACT.md`.
+The backend of record is `nitin612/assignX-backend`. Where it and the PRD (AssignExperts Platform PRD v1.0, section 11) disagree, the portal follows the backend; gaps are listed in `BACKEND-ALIGNMENT.md`.
 
 ## Decisions
 

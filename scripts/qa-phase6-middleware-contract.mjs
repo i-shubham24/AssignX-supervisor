@@ -58,9 +58,9 @@ async function loadRestModules(defineEnv) {
     stdin: {
       contents: `
         import { env } from "./src/lib/env.ts";
-        import { buildPortalHeaders, refreshRestSession, requestTimeoutSignal, resolvePortalUrl } from "./src/api/client.ts";
+        import { buildPortalHeaders, call, GET, refreshRestSession, requestTimeoutSignal, resolvePortalUrl } from "./src/api/client.ts";
         import { createRateLimiter } from "./src/lib/input-safety.ts";
-        import { portalError } from "./src/lib/user-error.ts";
+        import { isNotConnected, portalError } from "./src/lib/user-error.ts";
         import { queryRetryDelay, shouldRetryQuery } from "./src/lib/query-client.ts";
         import { parseMajorToMinor } from "./src/lib/money.ts";
         import { extractRestUser, normalizeCategorySlug, operatorFromRestUser, setRestTokens } from "./src/lib/rest-auth.ts";
@@ -68,6 +68,9 @@ async function loadRestModules(defineEnv) {
         export {
           env,
           buildPortalHeaders,
+          call,
+          GET,
+          isNotConnected,
           createRateLimiter,
           refreshRestSession,
           requestTimeoutSignal,
@@ -178,6 +181,33 @@ try {
   const calls = [];
   globalThis.fetch = async (url, init = {}) => {
     calls.push({ url: String(url), method: init.method ?? "GET", body: init.body });
+    const path = String(url).split("?")[0];
+    const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    if (path.endsWith("/portal/queues/all")) {
+      return json({ message: "Cannot GET /api/v1/portal/queues/all", error: "Not Found", statusCode: 404 }, 404);
+    }
+    if (path.endsWith("/projects/p_9/chat")) {
+      return json({
+        projectId: "p_9",
+        projectCode: "AX-9",
+        title: "Brand kit",
+        status: "UNDER_REVIEW",
+        readOnly: false,
+        canModerate: true,
+        channels: { client: { canRead: true, canSend: true }, internal: { canRead: true, canSend: false } },
+        participants: [
+          { role: "client", label: "Client" },
+          { role: "coordinator", label: "Coordinator" },
+          { role: "expert", label: "Design Expert", doerCode: "R-1042", userId: "u_d" },
+        ],
+      });
+    }
+    if (path.endsWith("/projects/p_7/internal-messages")) {
+      const msg = (id) => ({ id, projectId: "p_7", channel: "internal", sender: { role: "expert", label: "Writing Expert" }, body: id, status: "sent", attachments: [], createdAt: "2026-12-01T00:00:00Z" });
+      return String(url).includes("before=m_b")
+        ? json({ channel: "internal", messages: [msg("m_a")], hasMore: false, nextCursor: null })
+        : json({ channel: "internal", messages: [msg("m_b"), msg("m_c")], hasMore: true, nextCursor: "m_b" });
+    }
     if (String(url).endsWith("/auth/refresh")) {
       await new Promise((r) => setTimeout(r, 10));
       return new Response(JSON.stringify({ accessToken: "tok_2", refreshToken: "ref_2" }), {
@@ -185,7 +215,7 @@ try {
         headers: { "Content-Type": "application/json" },
       });
     }
-    if (String(url).endsWith("/portal/messages/held")) {
+    if (path.endsWith("/portal/messages/held")) {
       return new Response(
         JSON.stringify({
           total: 1,
@@ -209,7 +239,7 @@ try {
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
     }
-    if (String(url).endsWith("/messages")) {
+    if (path.endsWith("/messages")) {
       if ((init.method ?? "GET") === "POST") {
         return new Response(
           JSON.stringify({
@@ -230,7 +260,7 @@ try {
         headers: { "Content-Type": "application/json" },
       });
     }
-    if (String(url).endsWith("/internal-messages")) {
+    if (path.endsWith("/internal-messages")) {
       return new Response(JSON.stringify({ channel: "internal", messages: [] }), {
         status: 200,
         headers: { "Content-Type": "application/json" },
@@ -260,7 +290,7 @@ try {
   }
 
   const held = await restWithVersionPrefix.restAdapter.fetchRestHeld();
-  if (held.length !== 1 || held[0].project.category !== "it" || held[0].message.state !== "held") {
+  if (held.length !== 1 || held[0].project.category !== "website_development" || held[0].message.state !== "held") {
     failures.push("fetchRestHeld must translate NestJS /portal/messages/held response cleanly");
   }
 
@@ -271,7 +301,7 @@ try {
   }
 
   await restWithVersionPrefix.restAdapter.fetchRestMessages("p_1", "internal");
-  if (!calls.some((c) => c.url === "https://api.assignx.in/api/v1/projects/p_1/internal-messages" && c.method === "GET")) {
+  if (!calls.some((c) => c.url.startsWith("https://api.assignx.in/api/v1/projects/p_1/internal-messages?") && c.method === "GET")) {
     failures.push("fetchRestMessages internal must hit /projects/:id/internal-messages");
   }
 
@@ -280,6 +310,33 @@ try {
   const sendBody = sendCall?.body ? JSON.parse(sendCall.body) : null;
   if (!sendBody || sendBody.body !== "Hi" || !/^[A-Za-z0-9_-]+$/.test(sendBody.clientMessageId ?? "")) {
     failures.push("sendRestMessage must send { body, clientMessageId } matching SendMessageDto");
+  }
+
+  const paged = await restWithVersionPrefix.restAdapter.fetchRestMessages("p_7", "internal");
+  if (paged.map((m) => m.id).join(",") !== "m_a,m_b,m_c" || paged[0].discipline !== "content_writing") {
+    failures.push(`fetchRestMessages must walk older pages with ?before= and keep oldest first (got ${paged.map((m) => m.id).join(",")})`);
+  }
+
+  let missing = null;
+  try {
+    await restWithVersionPrefix.call(restWithVersionPrefix.GET("/api/portal/queues/all"), () => null);
+  } catch (err) {
+    missing = err;
+  }
+  if (!restWithVersionPrefix.isNotConnected(missing)) {
+    failures.push("A NestJS 'Cannot GET' 404 must become a not-connected error, not a generic failure");
+  }
+
+  const chatProject = await restWithVersionPrefix.restAdapter.fetchRestChatProject("p_9");
+  if (
+    !chatProject.chat_only ||
+    chatProject.status !== "under_review" ||
+    chatProject.category !== "ui_ux_design" ||
+    chatProject.doers[0]?.doer_code !== "R-1042" ||
+    chatProject.chat_can_send.client !== true ||
+    chatProject.chat_can_send.internal !== false
+  ) {
+    failures.push("fetchRestChatProject must build a chat-only project from GET /projects/:id/chat (statuses and categories straight from the backend enums)");
   }
 
   const notes = await restWithVersionPrefix.restAdapter.fetchRestNotifications();
@@ -296,16 +353,17 @@ try {
   globalThis.fetch = origFetch;
 }
 if (
-  restWithVersionPrefix.normalizeCategorySlug("WEBSITE_DEVELOPMENT") !== "it" ||
-  restWithVersionPrefix.normalizeCategorySlug("CONTENT_WRITING") !== "writing" ||
-  restWithVersionPrefix.normalizeCategorySlug("UI_UX_DESIGN") !== "design"
+  restWithVersionPrefix.normalizeCategorySlug("WEBSITE_DEVELOPMENT") !== "website_development" ||
+  restWithVersionPrefix.normalizeCategorySlug("CONTENT_WRITING") !== "content_writing" ||
+  restWithVersionPrefix.normalizeCategorySlug("UI_UX_DESIGN") !== "ui_ux_design" ||
+  restWithVersionPrefix.normalizeCategorySlug("MOBILE_APP_DEVELOPMENT") !== "mobile_app_development"
 ) {
-  failures.push("normalizeCategorySlug must map assignX-backend Prisma WorkCategory enums to portal slugs");
+  failures.push("normalizeCategorySlug must pass assignX-backend Prisma WorkCategory enums straight through");
 }
 const wrappedOp = restWithVersionPrefix.operatorFromRestUser(
   restWithVersionPrefix.extractRestUser({ user: { id: "u_1", role: "QQD", categories: ["WEBSITE_DEVELOPMENT"] } }),
 );
-if (!wrappedOp || wrappedOp.segment !== "qqd" || wrappedOp.categories[0] !== "it") {
+if (!wrappedOp || wrappedOp.segment !== "qqd" || wrappedOp.categories[0] !== "website_development") {
   failures.push("extractRestUser/operatorFromRestUser must support wrapped portal/me payloads and NestJS enums");
 }
 

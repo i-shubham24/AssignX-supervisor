@@ -52,14 +52,14 @@ export function UrgencyPill({ urgency, hideStandard = false }: { urgency: Urgenc
 }
 
 const CATEGORY_TINT: Record<CategorySlug, string> = {
-  writing: "bg-[#eef4ff] text-[#2f4fb5]",
-  design: "bg-[#fdf0f7] text-[#a3306f]",
-  creative: "bg-[#fff3e8] text-[#a8521a]",
-  it: "bg-[#ecf8f3] text-[#1d7a55]",
-  ai: "bg-[#f2efff] text-[#5a3ec8]",
-  marketing: "bg-[#fff8e1] text-[#8a6100]",
-  security: "bg-[#fdeeee] text-[#a33a3a]",
-  research: "bg-[#eaf6fb] text-[#1f6a8a]",
+  website_development: "bg-[#ecf8f3] text-[#1d7a55]",
+  mobile_app_development: "bg-[#eaf6fb] text-[#1f6a8a]",
+  ui_ux_design: "bg-[#fdf0f7] text-[#a3306f]",
+  graphic_design: "bg-[#fdeeee] text-[#a33a3a]",
+  video_editing: "bg-[#fff3e8] text-[#a8521a]",
+  ai_automation: "bg-[#f2efff] text-[#5a3ec8]",
+  digital_marketing: "bg-[#fff8e1] text-[#8a6100]",
+  content_writing: "bg-[#eef4ff] text-[#2f4fb5]",
   other: "bg-neutral-bg text-neutral-ink",
 };
 

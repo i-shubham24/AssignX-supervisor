@@ -40,4 +40,4 @@ src/
 - No em dashes, no emojis, never the word escrow (`npm run check:copy`).
 - No privileged keys, tokens, or payment secrets may ship in client env or bundle (`npm run check:secrets`).
 
-Docs: `docs/PLAN.md`, `docs/BACKEND-CONTRACT.md`, `docs/BACKEND-ALIGNMENT.md`, `docs/SECURITY.md`.
+Docs: `docs/PLAN.md`, `docs/BACKEND-CONTRACT.md`, `docs/BACKEND-ALIGNMENT.md`, `docs/PAYMENTS-ALIGNMENT.md`, `docs/SECURITY.md`.

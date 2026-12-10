@@ -89,7 +89,7 @@ function Review({ p }: { p: Project }) {
   const submission = p.attachments.filter((a) => a.kind === "revision");
   const deliverables = p.attachments.filter((a) => a.kind === "deliverable");
   const reports = p.attachments.filter((a) => a.kind === "quality_report");
-  const needsReport = p.category === "writing";
+  const needsReport = p.category === "content_writing";
 
   const checksDone = p.category === "other" ? qc.custom_checks.length > 0 && qc.custom_checks.every((c) => c.done) : items.every((i) => qc.checks[i.id]) && qc.custom_checks.every((c) => c.done);
   const gates = [
