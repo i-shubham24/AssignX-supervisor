@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { AlertTriangle, HandCoins, RotateCw, ShieldCheck } from "lucide-react";
-import { useAction, useDisbursements, usePayoutAttention } from "@/api/hooks";
+import { useAction, useDisbursements, usePayoutAttention, useProjects } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, Money, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
@@ -64,10 +64,29 @@ export default function DisbursementPage() {
 
 function AttentionSection({ data }: { data: NonNullable<ReturnType<typeof usePayoutAttention>["data"]> }) {
   const me = useMe();
+  const projects = useProjects();
   const [resolving, setResolving] = useState<AttentionRefund | null>(null);
   const [rfndId, setRfndId] = useState("");
+  const [cbOpen, setCbOpen] = useState(false);
+  const [cbProjectId, setCbProjectId] = useState("");
+  const [cbRupees, setCbRupees] = useState("");
+  const [cbRef, setCbRef] = useState("");
+  const [cbReason, setCbReason] = useState("");
   const retryDoer = useAction((id: string) => api.executePayout(id, me.id), { success: "Retried transfer." });
   const retrySup = useAction((projectId: string) => api.paySupervisor(projectId, me.id), { success: "Retried supervisor transfer." });
+  const chargebackAction = useAction(
+    () => api.recordChargeback(cbProjectId, Math.round(Number(cbRupees) * 100), cbRef.trim(), cbReason.trim(), me.id),
+    {
+      success: "Chargeback recorded against held reserve.",
+      onSuccess: () => {
+        setCbOpen(false);
+        setCbProjectId("");
+        setCbRupees("");
+        setCbRef("");
+        setCbReason("");
+      },
+    },
+  );
   const resolveRefund = useAction(
     (vars: { id: string; wentThrough: boolean; ref: string | null }) =>
       api.resolveStuckRefund(vars.id, vars.wentThrough, vars.ref, me.id),
@@ -86,6 +105,11 @@ function AttentionSection({ data }: { data: NonNullable<ReturnType<typeof usePay
       className="mt-5"
       title="Retry queue and reserves"
       sub={`Held reserve: ${formatInr(data.reserves.held_inr)}, released: ${formatInr(data.reserves.released_inr)}${data.reserves.next_release_at ? `, next unlock ${formatDate(data.reserves.next_release_at)}` : ""}`}
+      actions={
+        <Button size="xs" variant="outline" onClick={() => setCbOpen(true)}>
+          Record chargeback
+        </Button>
+      }
     >
       {!hasIssues ? (
         <p className="text-[13px] text-ink-muted">No failed transfers or stuck refunds right now.</p>
@@ -157,6 +181,60 @@ function AttentionSection({ data }: { data: NonNullable<ReturnType<typeof usePay
                 <Input id={id} value={rfndId} onChange={(e) => setRfndId(e.target.value)} placeholder="rfnd_..." aria-describedby={describedBy} autoFocus />
               )}
             </Field>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+      {cbOpen ? (
+        <Dialog open onOpenChange={(o) => !o && setCbOpen(false)}>
+          <DialogContent
+            title="Record received chargeback"
+            description="Draws down the project's held 90-day reserve and logs an immutable ledger entry."
+            footer={
+              <>
+                <Button variant="ghost" onClick={() => setCbOpen(false)}>Cancel</Button>
+                <Button
+                  variant="primary"
+                  loading={chargebackAction.isPending}
+                  disabled={!cbProjectId || !(Number(cbRupees) > 0) || cbRef.trim().length < 4 || cbReason.trim().length < 8}
+                  onClick={() => chargebackAction.mutate(undefined)}
+                >
+                  Record chargeback
+                </Button>
+              </>
+            }
+          >
+            <div className="space-y-3">
+              <Field label="Project">
+                {({ id }) => (
+                  <select
+                    id={id}
+                    value={cbProjectId}
+                    onChange={(e) => setCbProjectId(e.target.value)}
+                    className="h-9 w-full rounded-lg border border-line-card bg-surface px-2.5 text-sm text-ink outline-none focus:border-ink"
+                  >
+                    <option value="">Select project</option>
+                    {(projects.data ?? []).filter((pr) => pr.paid_at !== null).map((pr) => (
+                      <option key={pr.id} value={pr.id}>{pr.code} · {pr.title}</option>
+                    ))}
+                  </select>
+                )}
+              </Field>
+              <Field label="Dispute reference" hint="From Razorpay dashboard, e.g. dp_...">
+                {({ id, describedBy }) => (
+                  <Input id={id} value={cbRef} onChange={(e) => setCbRef(e.target.value)} placeholder="dp_..." aria-describedby={describedBy} />
+                )}
+              </Field>
+              <Field label="Chargeback amount (INR)">
+                {({ id }) => (
+                  <Input id={id} type="number" min="1" step="1" value={cbRupees} onChange={(e) => setCbRupees(e.target.value)} placeholder="e.g. 1200" />
+                )}
+              </Field>
+              <Field label="Dispute summary">
+                {({ id }) => (
+                  <Input id={id} value={cbReason} onChange={(e) => setCbReason(e.target.value)} placeholder="Bank dispute code and brief context" />
+                )}
+              </Field>
+            </div>
           </DialogContent>
         </Dialog>
       ) : null}

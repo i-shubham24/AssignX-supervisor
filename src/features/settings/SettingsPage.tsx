@@ -124,8 +124,10 @@ export default function SettingsPage() {
             <div className="skeleton h-32" />
           ) : (
             <div className="grid grid-cols-1 gap-6 md:grid-cols-2">
-              <div className="space-y-1">
-                <Checkbox checked={prefs.notify_in_app} onChange={(v) => set({ notify_in_app: v })} label="In the portal" />
+              <div className="space-y-2">
+                <div className="rounded-xl border border-line-card bg-surface-2 px-3 py-2 text-xs text-ink-2">
+                  <b>In the portal:</b> always on (required for SLA and moderation alerts, FR-NT-003).
+                </div>
                 <Checkbox checked={prefs.notify_email} onChange={(v) => set({ notify_email: v })} label="Email" />
                 <Checkbox checked={prefs.notify_whatsapp} onChange={(v) => set({ notify_whatsapp: v })} label="WhatsApp" />
                 <Checkbox checked={prefs.notify_push} onChange={(v) => set({ notify_push: v })} label="Browser notifications" />

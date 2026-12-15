@@ -91,7 +91,7 @@ export default function DoerProfilePage() {
               ) : null}
               {d.status !== "removed" ? (
                 <Button size="sm" variant="danger" onClick={() => setConductModal("removed")}>
-                  <Ban /> Remove & blacklist
+                  <Ban /> Remove from pool
                 </Button>
               ) : null}
             </div>
@@ -169,7 +169,11 @@ export default function DoerProfilePage() {
         <Dialog open onOpenChange={(o) => !o && setConductModal(null)}>
           <DialogContent
             title={`Doer action: ${conductModal.replace(/_/g, " ")}`}
-            description={`${d.doer_code} (${d.full_name})`}
+            description={
+              conductModal === "removed"
+                ? `${d.doer_code} (${d.full_name}) · Ends Dolancer access while settled payouts stay queued. Permanent blacklist bans happen in AdminX.`
+                : `${d.doer_code} (${d.full_name})`
+            }
             footer={
               <>
                 <Button variant="ghost" onClick={() => setConductModal(null)}>Cancel</Button>

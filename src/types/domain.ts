@@ -38,16 +38,15 @@ export interface Operator {
 /* Catalogue                                                           */
 /* ------------------------------------------------------------------ */
 
-/** Same 9 values as the backend's Prisma `WorkCategory` enum, lowercased. */
+/** PRD 3.3 service categories (8 slugs; cyber security and academic work are out of scope per PRD 3.2). */
 export type CategorySlug =
-  | "website_development"
-  | "mobile_app_development"
-  | "ui_ux_design"
-  | "graphic_design"
-  | "video_editing"
-  | "ai_automation"
-  | "digital_marketing"
-  | "content_writing"
+  | "writing"
+  | "design"
+  | "creative"
+  | "it"
+  | "ai"
+  | "marketing"
+  | "research"
   | "other";
 
 export type Urgency = "standard" | "express" | "urgent";
@@ -56,20 +55,17 @@ export type Urgency = "standard" | "express" | "urgent";
 /* Projects                                                            */
 /* ------------------------------------------------------------------ */
 
-/** Same 10 values as the backend's Prisma `ProjectStatus` enum, lowercased. */
+/** Seven PRD 17.4 lifecycle statuses. */
 export type ProjectStatus =
-  | "draft"
-  | "under_review"
   | "awaiting_quote"
   | "awaiting_payment"
   | "in_progress"
   | "in_review"
   | "delivered"
-  | "revision_requested"
   | "completed"
   | "cancelled";
 
-export type CancellationReason = "client_cancelled" | "quote_expired" | "support_cancelled" | "refunded";
+export type CancellationReason = "client_cancelled" | "quote_expired" | "support_cancelled" | "refunded" | "out_of_scope";
 
 export type ClientSegment = "individual" | "business" | "agency" | "other";
 
@@ -208,6 +204,7 @@ export interface Project {
   payout_released_at: string | null;
   cancelled_at: string | null;
   cancellation_reason: CancellationReason | null;
+  out_of_scope_reason?: string | null;
   created_at: string;
   updated_at: string;
 
@@ -228,6 +225,10 @@ export interface Project {
   failed_offer_count: number;
   in_open_pool: boolean;
   self_assigned: boolean;
+  /** Extra free revisions granted by Support/QQD on a complaint ticket (SP-25). */
+  extra_free_revisions?: number;
+  /** Actual Razorpay fee recorded at capture, in INR paise (SP-19). */
+  gateway_fee_inr?: Minor | null;
   qc: QcRecord | null;
   delivery_note: string | null;
 
@@ -334,6 +335,8 @@ export interface Doer {
   active_project_count: number;
   availability: Availability;
   verification_status: VerificationStatus;
+  /** Encrypted PAN hash verified and retained for payout compliance (FR-PO-003). */
+  pan_on_file?: boolean;
   /** Supervisors see whether they have worked with this doer before. */
   worked_with_me: boolean;
   on_time_rate: number | null;
@@ -459,10 +462,12 @@ export interface RefundRequest {
   liability_decision: ProjectDoer["liability_decision"] | "company_process";
   liability_reason: string | null;
   liability_decided_by: string | null;
-  /** Gateway fee deducted on pre-doer cancellation refund (PRD 14.4). */
+  /** Actual gateway processing fee deducted on refund (PRD 14.6). */
   gateway_fee_inr?: Minor;
   /** Credits restored back to client balance alongside refund (FR-CR-005). */
   credits_restored_inr?: Minor;
+  credit_note_number?: string | null;
+  credit_note_url?: string | null;
   approved_at: string;
   status: "awaiting_execution" | "executing" | "executed" | "failed";
   failure_reason?: string | null;
@@ -472,14 +477,31 @@ export interface RefundRequest {
 
 export interface LedgerEntry {
   id: string;
-  type: "payment_captured" | "refund_executed" | "payout_executed" | "reserve_held" | "reserve_released" | "credits_applied";
+  type: "payment_captured" | "refund_executed" | "payout_executed" | "reserve_held" | "reserve_released" | "chargeback" | "credits_applied";
   project_code: string;
   amount: Minor;
   currency: Currency;
   inr_equivalent: Minor;
   fx_rate: number | null;
   actor: string;
+  recipient?: string | null;
+  gross_inr?: Minor | null;
+  tds_inr?: Minor | null;
+  reversal_of?: string | null;
   provider_ref: string | null;
+  created_at: string;
+}
+
+export interface AuditLogEntry {
+  id: string;
+  actor_id: string;
+  actor_label: string;
+  role: Segment | "system";
+  action: string;
+  target_type: "project" | "payout" | "refund" | "message" | "doer" | "operator" | "preferences" | "ticket";
+  target_id: string;
+  before: string | null;
+  after: string | null;
   created_at: string;
 }
 
@@ -544,6 +566,15 @@ export interface Ticket {
 /* Training                                                            */
 /* ------------------------------------------------------------------ */
 
+export interface DoerCompletionRecord {
+  doer_id: string;
+  doer_code: string;
+  doer_name: string;
+  category: CategorySlug;
+  completed_at: string;
+  score_pct: number | null;
+}
+
 export interface TrainingModule {
   id: string;
   title: string;
@@ -555,13 +586,15 @@ export interface TrainingModule {
   completion_rate: number;
   completions: number;
   updated_at: string;
-  /** Plain text with blank lines between paragraphs. Rendered as text, never HTML. */
+  /** Safe structured markdown-lite text rendered as React nodes, never HTML. */
   body: string;
   video_url: string | null;
   files: string[];
   questions: TrainingQuestion[];
   /** Completion by category, for reporting (PRD 11.1). */
   completion_by_category: Partial<Record<CategorySlug, number>>;
+  /** Per-doer completions for QQD reporting (PRD 11.1, SP-20). */
+  completion_by_doer?: DoerCompletionRecord[];
 }
 
 export interface TrainingQuestion {

@@ -7,10 +7,9 @@ import { QueueTable } from "@/components/portal/QueueTable";
 import { StatusPill } from "@/components/portal/pills";
 import { Input } from "@/components/ui/field";
 import { Ago, ProjectCell } from "./cells";
-import type { ProjectStatus } from "@/types/domain";
-import { isAwaitingQuoteStatus, STATUS } from "@/lib/config";
+import { PROJECT_STATUSES, STATUS } from "@/lib/config";
 
-type Filter = "all" | ProjectStatus;
+type Filter = "all" | (typeof PROJECT_STATUSES)[number];
 
 /** Read access to every project (Support per FR-SV-011, QQD for money questions). */
 export default function AllProjectsPage() {
@@ -27,7 +26,7 @@ export default function AllProjectsPage() {
       .filter((p) => !t || p.code.toLowerCase().includes(t) || p.title.toLowerCase().includes(t) || p.client.display_name.toLowerCase().includes(t))
       .sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   }, [all, q, filter]);
-  const statuses: ProjectStatus[] = ["under_review", "awaiting_quote", "awaiting_payment", "in_progress", "in_review", "delivered", "revision_requested", "completed", "cancelled"];
+  const statuses = PROJECT_STATUSES;
 
   return (
     <>
@@ -47,7 +46,7 @@ export default function AllProjectsPage() {
           error={error}
           onRetry={() => void refetch()}
           rowKey={(p) => p.id}
-          href={(p) => (isAwaitingQuoteStatus(p.status) && me.segment === "qqd" ? `/quotes/${p.id}` : `/projects/${p.id}`)}
+          href={(p) => (p.status === "awaiting_quote" && me.segment === "qqd" ? `/quotes/${p.id}` : `/projects/${p.id}`)}
           empty={{ title: "No projects match" }}
           columns={[
             { key: "p", header: "Project", cell: (p) => <ProjectCell p={p} showClient /> },

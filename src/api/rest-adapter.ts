@@ -19,6 +19,7 @@ import {
   UPLOAD_REQUEST_TIMEOUT_MS,
 } from "./client";
 import { normalizeCategorySlug } from "@/lib/rest-auth";
+import { PROJECT_STATUSES } from "@/lib/config";
 import { portalError } from "@/lib/user-error";
 import type {
   Attachment,
@@ -123,23 +124,21 @@ function mapMessageState(status: NestMessage["status"]): MessageState {
   return "delivered";
 }
 
-const PROJECT_STATUSES: ProjectStatus[] = [
-  "draft",
-  "under_review",
-  "awaiting_quote",
-  "awaiting_payment",
-  "in_progress",
-  "in_review",
-  "delivered",
-  "revision_requested",
-  "completed",
-  "cancelled",
-];
-
-/** Backend `ProjectStatus` values arrive uppercase; the portal uses the same 10, lowercased. */
-function mapProjectStatus(raw?: string): ProjectStatus {
-  const s = (raw ?? "").trim().toLowerCase() as ProjectStatus;
-  return PROJECT_STATUSES.includes(s) ? s : "in_progress";
+/**
+ * Maps backend `ProjectStatus` values into the 7 PRD 17.4 statuses.
+ * Unknown statuses or internal client drafts throw instead of silently guessing (SP-02, SP-16).
+ */
+export function mapProjectStatus(raw?: string): ProjectStatus {
+  const s = (raw ?? "").trim().toLowerCase();
+  if (s === "under_review") return "awaiting_quote";
+  if (s === "revision_requested") return "in_progress";
+  if (s === "draft") {
+    throw portalError("Draft tasks are not shown in the portal.");
+  }
+  if ((PROJECT_STATUSES as readonly string[]).includes(s)) {
+    return s as ProjectStatus;
+  }
+  throw portalError(`Unexpected project status from server: ${raw || "(empty)"}`);
 }
 
 function mapAttachment(a: NestAttachment): Attachment {
@@ -206,14 +205,15 @@ export async function fetchRestMessages(projectId: string, channel: Channel): Pr
 
 const HISTORY_MAX_PAGES = 5;
 
-/** Backend discipline words (chat.constants CATEGORY_DISCIPLINE) to portal categories. */
+/** Backend discipline words (chat.constants CATEGORY_DISCIPLINE) to PRD categories. */
 const DISCIPLINE_TO_CATEGORY: Record<string, CategorySlug> = {
-  development: "website_development",
-  design: "ui_ux_design",
-  media: "video_editing",
-  automation: "ai_automation",
-  marketing: "digital_marketing",
-  writing: "content_writing",
+  development: "it",
+  design: "design",
+  media: "creative",
+  automation: "ai",
+  marketing: "marketing",
+  writing: "writing",
+  research: "research",
 };
 
 function categoryFromExpertLabel(label: string | null | undefined): CategorySlug {
@@ -363,17 +363,40 @@ export async function sendRestMessage(
 
 export async function fetchRestHeld(): Promise<HeldItem[]> {
   const res = await call<NestHeldResponse>(GET("/api/portal/messages/held"), noopDemo);
-  return (res.items ?? []).map((item) => ({
+  const rawItems = res.items ?? [];
+  const baseItems: HeldItem[] = rawItems.map((item) => ({
     message: mapNestMessage(item.message),
     project: {
       id: item.project.id,
       code: item.project.projectCode ?? item.project.code ?? item.project.id,
       title: item.project.title ?? "Project",
       category: normalizeCategorySlug(item.project.category),
-      status: mapProjectStatus(item.project.status),
+      status: item.project.status ? mapProjectStatus(item.project.status) : "in_progress",
     },
     context: [],
   }));
+
+  // SP-17 / PRD 13.4: fetch the prior 5 channel messages per project thread so moderators see context.
+  const threadCache = new Map<string, Promise<Message[]>>();
+  const loadThread = (projectId: string, channel: Channel) => {
+    const key = `${projectId}:${channel}`;
+    let pending = threadCache.get(key);
+    if (!pending) {
+      pending = fetchRestMessages(projectId, channel).catch(() => []);
+      threadCache.set(key, pending);
+    }
+    return pending;
+  };
+
+  return Promise.all(
+    baseItems.map(async (item) => {
+      const thread = await loadThread(item.project.id, item.message.channel);
+      const context = thread
+        .filter((m) => m.id !== item.message.id && m.state !== "removed" && m.created_at < item.message.created_at)
+        .slice(-5);
+      return { ...item, context };
+    }),
+  );
 }
 
 export async function moderateRestMessage(messageId: string, decision: "approve" | "remove"): Promise<void> {

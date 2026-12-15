@@ -290,8 +290,8 @@ try {
   }
 
   const held = await restWithVersionPrefix.restAdapter.fetchRestHeld();
-  if (held.length !== 1 || held[0].project.category !== "website_development" || held[0].message.state !== "held") {
-    failures.push("fetchRestHeld must translate NestJS /portal/messages/held response cleanly");
+  if (held.length !== 1 || held[0].project.category !== "it" || held[0].message.state !== "held") {
+    failures.push("fetchRestHeld must translate NestJS /portal/messages/held response cleanly into PRD category slugs");
   }
 
   await restWithVersionPrefix.restAdapter.moderateRestMessage("m_1", "approve");
@@ -313,7 +313,7 @@ try {
   }
 
   const paged = await restWithVersionPrefix.restAdapter.fetchRestMessages("p_7", "internal");
-  if (paged.map((m) => m.id).join(",") !== "m_a,m_b,m_c" || paged[0].discipline !== "content_writing") {
+  if (paged.map((m) => m.id).join(",") !== "m_a,m_b,m_c" || paged[0].discipline !== "writing") {
     failures.push(`fetchRestMessages must walk older pages with ?before= and keep oldest first (got ${paged.map((m) => m.id).join(",")})`);
   }
 
@@ -330,13 +330,13 @@ try {
   const chatProject = await restWithVersionPrefix.restAdapter.fetchRestChatProject("p_9");
   if (
     !chatProject.chat_only ||
-    chatProject.status !== "under_review" ||
-    chatProject.category !== "ui_ux_design" ||
+    chatProject.status !== "awaiting_quote" ||
+    chatProject.category !== "design" ||
     chatProject.doers[0]?.doer_code !== "R-1042" ||
     chatProject.chat_can_send.client !== true ||
     chatProject.chat_can_send.internal !== false
   ) {
-    failures.push("fetchRestChatProject must build a chat-only project from GET /projects/:id/chat (statuses and categories straight from the backend enums)");
+    failures.push("fetchRestChatProject must map NestJS under_review/design into PRD awaiting_quote/design");
   }
 
   const notes = await restWithVersionPrefix.restAdapter.fetchRestNotifications();
@@ -353,18 +353,31 @@ try {
   globalThis.fetch = origFetch;
 }
 if (
-  restWithVersionPrefix.normalizeCategorySlug("WEBSITE_DEVELOPMENT") !== "website_development" ||
-  restWithVersionPrefix.normalizeCategorySlug("CONTENT_WRITING") !== "content_writing" ||
-  restWithVersionPrefix.normalizeCategorySlug("UI_UX_DESIGN") !== "ui_ux_design" ||
-  restWithVersionPrefix.normalizeCategorySlug("MOBILE_APP_DEVELOPMENT") !== "mobile_app_development"
+  restWithVersionPrefix.normalizeCategorySlug("WEBSITE_DEVELOPMENT") !== "it" ||
+  restWithVersionPrefix.normalizeCategorySlug("CONTENT_WRITING") !== "writing" ||
+  restWithVersionPrefix.normalizeCategorySlug("UI_UX_DESIGN") !== "design" ||
+  restWithVersionPrefix.normalizeCategorySlug("MOBILE_APP_DEVELOPMENT") !== "it" ||
+  restWithVersionPrefix.normalizeCategorySlug("RESEARCH") !== "research"
 ) {
-  failures.push("normalizeCategorySlug must pass assignX-backend Prisma WorkCategory enums straight through");
+  failures.push("normalizeCategorySlug must map assignX-backend WorkCategory enums to the 8 PRD slugs");
 }
 const wrappedOp = restWithVersionPrefix.operatorFromRestUser(
   restWithVersionPrefix.extractRestUser({ user: { id: "u_1", role: "QQD", categories: ["WEBSITE_DEVELOPMENT"] } }),
 );
-if (!wrappedOp || wrappedOp.segment !== "qqd" || wrappedOp.categories[0] !== "website_development") {
-  failures.push("extractRestUser/operatorFromRestUser must support wrapped portal/me payloads and NestJS enums");
+if (!wrappedOp || wrappedOp.segment !== "qqd" || wrappedOp.categories[0] !== "it") {
+  failures.push("extractRestUser/operatorFromRestUser must support wrapped portal/me payloads and PRD category translation");
+}
+if (restWithVersionPrefix.restAdapter.mapProjectStatus("REVISION_REQUESTED") !== "in_progress") {
+  failures.push("mapProjectStatus must translate backend revision_requested to PRD in_progress");
+}
+let threwUnknownStatus = false;
+try {
+  restWithVersionPrefix.restAdapter.mapProjectStatus("UNKNOWN_WEIRD_STATUS");
+} catch {
+  threwUnknownStatus = true;
+}
+if (!threwUnknownStatus) {
+  failures.push("mapProjectStatus must throw on unknown server statuses rather than guessing in_progress");
 }
 
 const restRelative = await loadRestModules({

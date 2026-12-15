@@ -10,7 +10,7 @@ import { Field, Input, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { DemoNote, EmptyState, Panel } from "@/components/portal/kit";
 import { SideTag } from "@/components/portal/pills";
-import { FLAG_REASON, FREE_REVISIONS, isWorkingStatus } from "@/lib/config";
+import { FLAG_REASON, FREE_REVISIONS } from "@/lib/config";
 import { formatRelative } from "@/lib/datetime";
 import { env } from "@/lib/env";
 
@@ -28,7 +28,7 @@ export function RevisionBanner({ p }: { p: Project }) {
       </div>
     );
   }
-  if (!isWorkingStatus(p.status) || !p.revision_count || !p.client_revision_reason) return null;
+  if (p.status !== "in_progress" || !p.revision_count || !p.client_revision_reason) return null;
   return (
     <div className="flex gap-3 rounded-2xl border border-warning-dot/35 bg-warning-bg p-4 text-[13px]">
       <RotateCcw className="mt-0.5 h-4 w-4 shrink-0 text-warning-ink" aria-hidden="true" />
@@ -156,7 +156,7 @@ export function ClientDemoBar({ p }: { p: Project }) {
   const paidRev = useAction(() => api.demo.requestPaidRevision(p.id, "Additional layout update beyond free revisions."), { success: "Demo: paid revision requested. QQD can now send an add-on quote." });
   const flag = useAction(() => api.demo.clientFlags(p.id, reason, "I'm not happy with how this is going."), { success: "Demo: client raised a flag." });
   if (!env.demoMode) return null;
-  const live = isWorkingStatus(p.status) || p.status === "in_review" || p.status === "delivered";
+  const live = p.status === "in_progress" || p.status === "in_review" || p.status === "delivered";
   if (!live) return null;
   return (
     <DemoNote>
@@ -164,7 +164,7 @@ export function ClientDemoBar({ p }: { p: Project }) {
       {p.status === "delivered" ? (
         <>
           <Button size="xs" variant="outline" loading={approve.isPending} onClick={() => approve.mutate(undefined)}>Approve</Button>
-          {p.revision_count < FREE_REVISIONS ? (
+          {p.revision_count < FREE_REVISIONS + (p.extra_free_revisions ?? 0) ? (
             <Button size="xs" variant="outline" loading={revise.isPending} onClick={() => revise.mutate(undefined)}>Ask for changes</Button>
           ) : !p.paid_revision_pending ? (
             <Button size="xs" variant="outline" loading={paidRev.isPending} onClick={() => paidRev.mutate(undefined)}>Request paid revision</Button>
@@ -218,7 +218,11 @@ export function AskSupportButton({ p }: { p: Project }) {
                     <Select
                       id={id}
                       value={category}
-                      onChange={setCategory}
+                      onChange={(nextCat) => {
+                        setCategory(nextCat);
+                        if (nextCat === "conduct" || nextCat === "refund_request") setPriority("high");
+                        else if (priority === "high") setPriority("normal");
+                      }}
                       options={[
                         { value: "doer_issue", label: "A doer" },
                         { value: "conduct", label: "Behaviour" },

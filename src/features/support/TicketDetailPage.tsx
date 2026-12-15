@@ -50,6 +50,9 @@ function Detail({ t }: { t: Ticket }) {
   const reply = useAction(() => api.replyTicket(t.id, body, me.id, internal), { success: internal ? "Note added." : "Reply sent.", onSuccess: () => setBody("") });
   const update = useAction((patch: Partial<Pick<Ticket, "status" | "priority" | "owner_id">>) => api.updateTicket(t.id, patch, me.id), { success: "Ticket updated." });
   const resolve = useAction(() => api.resolveTicket(t.id, resolution, me.id), { success: "Ticket resolved.", onSuccess: () => setResolveOpen(false) });
+  const grantRevision = useAction(() => api.grantFreeRevision(t.id, me.id), { success: "Granted one extra free revision." });
+  const expedite = useAction(() => api.expediteTicketProject(t.id, me.id), { success: "Marked linked project urgent." });
+  const reissueInv = useAction(() => api.reissueInvoice(t.id, me.id), { success: "Invoice reissued." });
   const qqdLead = operators.find((o) => o.segment === "qqd" && o.is_lead) ?? operators.find((o) => o.segment === "qqd");
   const doerOnProject = project?.doers.find((d) => d.status !== "declined" && d.status !== "expired");
 
@@ -99,6 +102,26 @@ function Detail({ t }: { t: Ticket }) {
                 {me.segment === "qqd" && doerOnProject ? (
                   <Button asChild size="xs" variant="primary">
                     <Link to={`/doers/${doerOnProject.doer_id}`}>Open doer conduct ({doerOnProject.doer_code}) <ArrowRight /></Link>
+                  </Button>
+                ) : null}
+                {open && project && (t.category === "quality_complaint" || t.category === "delay_complaint") ? (
+                  <Button size="xs" variant="outline" loading={grantRevision.isPending} onClick={() => grantRevision.mutate(undefined)}>
+                    Grant free revision
+                  </Button>
+                ) : null}
+                {open && project && (t.category === "delay_complaint" || t.category === "quality_complaint") && project.urgency !== "urgent" ? (
+                  <Button size="xs" variant="outline" loading={expedite.isPending} onClick={() => expedite.mutate(undefined)}>
+                    Expedite project
+                  </Button>
+                ) : null}
+                {open && project && t.category === "billing" ? (
+                  <Button size="xs" variant="outline" loading={reissueInv.isPending} onClick={() => reissueInv.mutate(undefined)}>
+                    Reissue invoice
+                  </Button>
+                ) : null}
+                {open && project && me.segment === "qqd" && (t.category === "quality_complaint" || t.category === "delay_complaint" || t.category === "other") ? (
+                  <Button asChild size="xs" variant="outline">
+                    <Link to={`/quotes/${project.id}`}>Offer paid re-scope <ArrowRight /></Link>
                   </Button>
                 ) : null}
               </div>

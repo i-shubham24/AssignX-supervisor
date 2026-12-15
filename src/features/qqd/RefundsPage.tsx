@@ -1,6 +1,6 @@
 import { Download, ReceiptText } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useAction, useRefunds } from "@/api/hooks";
+import { useAction, useProjects, useRefunds } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, KeyValue, Money, PageHeader, Panel } from "@/components/portal/kit";
@@ -24,8 +24,14 @@ const LIABILITY: Record<string, string> = {
  */
 export default function RefundsPage() {
   const { data, isLoading, error, refetch } = useRefunds();
+  const projects = useProjects().data ?? [];
   const waiting = (data ?? []).filter((r) => r.status === "awaiting_execution");
   const done = (data ?? []).filter((r) => r.status !== "awaiting_execution");
+  const isPreDoer = (r: RefundRequest) => {
+    const proj = projects.find((p) => p.id === r.project.id);
+    if (!proj) return false;
+    return !proj.doers.some((d) => d.status === "accepted" || d.status === "completed");
+  };
   return (
     <>
       <PageHeader title="Refunds" sub="Refunds Support has approved." />
@@ -36,7 +42,7 @@ export default function RefundsPage() {
       ) : waiting.length === 0 ? (
         <Panel><EmptyState icon={<ReceiptText />} title="No refunds waiting" body="Approved refunds show up here." /></Panel>
       ) : (
-        <div className="space-y-4">{waiting.map((r) => <RefundCard key={r.id} r={r} />)}</div>
+        <div className="space-y-4">{waiting.map((r) => <RefundCard key={r.id} r={r} preDoer={isPreDoer(r)} />)}</div>
       )}
       {done.length ? (
         <Panel className="mt-6" title="Done" padded={false}>
@@ -57,7 +63,7 @@ export default function RefundsPage() {
   );
 }
 
-function RefundCard({ r }: { r: RefundRequest }) {
+function RefundCard({ r, preDoer }: { r: RefundRequest; preDoer: boolean }) {
   const me = useMe();
   const exec = useAction(() => api.executeRefund(r.id, me.id), { success: "Refund started. The project is now cancelled." });
   const exportPack = useAction(
@@ -86,10 +92,18 @@ function RefundCard({ r }: { r: RefundRequest }) {
               { k: "Ticket", v: <Link to="/tickets" className="font-mono text-[13px] hover:underline">{r.ticket_reference}</Link> },
               { k: "Recommended by", v: r.recommended_by },
               { k: "Approved", v: formatDateTime(r.approved_at) },
-              { k: "Doer fault", v: r.liability_decision ? `${LIABILITY[r.liability_decision]}${r.liability_decided_by ? ` (${r.liability_decided_by})` : ""}` : "Waiting for the supervisor" },
+              {
+                k: "Doer fault",
+                v: r.liability_decision
+                  ? `${LIABILITY[r.liability_decision]}${r.liability_decided_by ? ` (${r.liability_decided_by})` : ""}`
+                  : preDoer
+                    ? "No doer assigned (company process)"
+                    : "Waiting for the supervisor",
+              },
               { k: "Client paid", v: <Money amount={r.project.quote_amount} currency={r.project.quote_currency} /> },
               ...(r.gateway_fee_inr ? [{ k: "Gateway fee deduction", v: formatInr(r.gateway_fee_inr) }] : []),
               ...(r.credits_restored_inr ? [{ k: "Credits restored", v: formatInr(r.credits_restored_inr) }] : []),
+              ...(r.credit_note_number ? [{ k: "Credit note", v: <span className="font-mono text-xs">{r.credit_note_number}</span> }] : []),
             ]}
           />
           <div className="mt-3">
@@ -104,8 +118,9 @@ function RefundCard({ r }: { r: RefundRequest }) {
             <div className="mt-1 text-[26px] font-bold tabular"><Money amount={r.amount} currency={r.currency} /></div>
             <p className="mt-1 text-[11.5px] text-ink-3">In the client's currency.</p>
           </div>
-          {!r.liability_decision ? <p className="mt-3 text-xs font-semibold text-warning-ink">The supervisor must decide doer fault first.</p> : null}
-          <Button variant="primary" className="mt-4" disabled={!r.liability_decision} loading={exec.isPending} onClick={() => exec.mutate(undefined)}>
+          {!r.liability_decision && !preDoer ? <p className="mt-3 text-xs font-semibold text-warning-ink">The supervisor must decide doer fault first.</p> : null}
+          {!r.liability_decision && preDoer ? <p className="mt-3 text-xs text-ink-3">Pre-doer refund: no supervisor decision needed.</p> : null}
+          <Button variant="primary" className="mt-4" disabled={!r.liability_decision && !preDoer} loading={exec.isPending} onClick={() => exec.mutate(undefined)}>
             Issue refund
           </Button>
         </div>

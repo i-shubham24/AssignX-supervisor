@@ -33,7 +33,7 @@ import { triggerFileDownload } from "@/lib/attachment-files";
 import { Checkbox, Field, Input, Textarea } from "@/components/ui/field";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { Compass } from "lucide-react";
-import { CATEGORIES, FLAG_REASON, isAwaitingQuoteStatus, isWorkingStatus, FREE_REVISIONS, OPEN_POOL_AFTER_FAILED_OFFERS, SLA, STATUS } from "@/lib/config";
+import { CATEGORIES, FLAG_REASON, FREE_REVISIONS, isSourcingFallbackUnlocked, isWrittenLiveCategory, OPEN_POOL_AFTER_FAILED_OFFERS, SLA, STATUS } from "@/lib/config";
 import { formatDateTime, formatRelative, HOUR, hoursToLabel } from "@/lib/datetime";
 import { formatInr, formatMoney } from "@/lib/money";
 import { cn } from "@/lib/cn";
@@ -67,7 +67,8 @@ export default function ProjectWorkspace() {
   }
   if (isLoading || !p) return <WorkspaceSkeleton />;
 
-  const canAct = !p.chat_only && me.segment === "supervisor" && p.supervisor_id === me.id;
+  const isAssignedSupervisor = !p.chat_only && me.segment === "supervisor" && p.supervisor_id === me.id;
+  const canAct = !p.chat_only && (isAssignedSupervisor || me.segment === "qqd");
   const backTo = me.segment === "supervisor" ? "/active" : "/projects";
 
   return (
@@ -96,7 +97,7 @@ export default function ProjectWorkspace() {
         actions={
           canAct ? (
             <>
-              <AskSupportButton p={p} />
+              {isAssignedSupervisor ? <AskSupportButton p={p} /> : null}
               {p.status === "in_review" ? (
                 <Button asChild variant="primary" size="lg">
                   <Link to={`/qc/${p.id}`}>
@@ -118,9 +119,9 @@ export default function ProjectWorkspace() {
         <div className="min-w-0 space-y-4">
           <RevisionBanner p={p} />
           <NextStep p={p} canAct={canAct} />
-          <LiabilityPanel p={p} canAct={canAct} />
+          <LiabilityPanel p={p} canAct={isAssignedSupervisor} />
           <TeamPanel p={p} canAct={canAct} />
-          <BriefPanel p={p} canEdit={canAct || me.segment === "qqd"} />
+          <BriefPanel p={p} canEdit={canAct} />
           {me.segment !== "support" ? <MoneyPanel p={p} /> : null}
           {p.flags.length ? <FlagsPanel p={p} canAct={canAct} /> : null}
           <ClientDemoBar p={p} />
@@ -201,18 +202,18 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
   const submit = useAction(() => api.demo.doerSubmits(p.id), { success: "Demo: doer marked the work done." });
   const submitOwn = useAction(() => api.submitOwnWork(p.id, me.id), { success: "Sent to quality check." });
 
-  if (isAwaitingQuoteStatus(p.status) || p.status === "awaiting_payment") {
+  if (p.status === "awaiting_quote" || p.status === "awaiting_payment") {
     return (
-      <Panel tone="warning" title={isAwaitingQuoteStatus(p.status) ? "Waiting for a QQD quote" : p.paid_revision_pending ? "Waiting for paid revision payment" : "Waiting for the client to pay"}>
+      <Panel tone="warning" title={p.status === "awaiting_quote" ? "Waiting for a QQD quote" : p.paid_revision_pending ? "Waiting for paid revision payment" : "Waiting for the client to pay"}>
         <p className="text-sm text-ink-muted">
-          {isAwaitingQuoteStatus(p.status) ? "QQD quotes within 30 minutes." : `Quote sent ${p.quote_sent_at ? formatRelative(p.quote_sent_at) : ""}. ${p.quote_expires_at ? `Expires ${formatRelative(p.quote_expires_at)}.` : "No deadline, so the quote does not expire."}`}
+          {p.status === "awaiting_quote" ? "QQD quotes within 30 minutes." : `Quote sent ${p.quote_sent_at ? formatRelative(p.quote_sent_at) : ""}. ${p.quote_expires_at ? `Expires ${formatRelative(p.quote_expires_at)}.` : "No deadline, so the quote does not expire."}`}
         </p>
         {me.segment === "qqd" && p.status === "awaiting_payment" ? (
           <Button asChild className="mt-3">
             <Link to={`/quotes/${p.id}`}>Change or reopen the quote <ArrowRight /></Link>
           </Button>
         ) : null}
-        {me.segment === "qqd" && isAwaitingQuoteStatus(p.status) ? (
+        {me.segment === "qqd" && p.status === "awaiting_quote" ? (
           <Button asChild variant="primary" className="mt-3">
             <Link to={`/quotes/${p.id}`}>Write the quote <ArrowRight /></Link>
           </Button>
@@ -221,7 +222,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
     );
   }
 
-  if (isWorkingStatus(p.status) && !p.supervisor_id) {
+  if (p.status === "in_progress" && !p.supervisor_id) {
     return (
       <Panel tone="warning" title="Paid, waiting for a supervisor">
         <SlaClock since={p.paid_at} target={SLA.assignment.target} escalate={SLA.assignment.escalate} />
@@ -230,7 +231,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
   }
 
   if (isSourcing(p)) {
-    const unlocked = p.failed_offer_count >= OPEN_POOL_AFTER_FAILED_OFFERS;
+    const unlocked = isSourcingFallbackUnlocked(p);
     const open = p.doers.filter((d) => d.status === "offered");
     return (
       <Panel tone="client" title="Find a doer" actions={<SlaClock since={p.supervisor_assigned_at} target={SLA.sourcing.target} escalate={SLA.sourcing.escalate} />}>
@@ -262,7 +263,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
         ) : null}
         {canAct && !unlocked ? (
           <p className="mt-2 text-xs text-ink-3">
-            Open pool and doing it yourself unlock after {OPEN_POOL_AFTER_FAILED_OFFERS} failed offers ({p.failed_offer_count} so far).
+            Open pool and doing it yourself unlock after {OPEN_POOL_AFTER_FAILED_OFFERS} failed offers ({p.failed_offer_count} so far) or after the 2h sourcing SLA.
           </p>
         ) : null}
         {offerOpen ? <OfferDialog project={p} open onOpenChange={setOfferOpen} /> : null}
@@ -270,7 +271,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
     );
   }
 
-  if (isWorkingStatus(p.status) && p.self_assigned) {
+  if (p.status === "in_progress" && p.self_assigned) {
     return (
       <Panel title="You're doing this one" tone="warning" actions={p.deadline_utc ? <SlaClock deadline={p.deadline_utc} warnWithin={24 * HOUR} /> : null}>
         <p className="text-sm text-ink-muted">Keep the client updated. When the work is ready, send it to quality check.</p>
@@ -289,13 +290,13 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
     );
   }
 
-  if (isWorkingStatus(p.status)) {
+  if (p.status === "in_progress") {
     const blocked = p.doers.filter((d) => isActiveDoer(d) && !d.working_link);
     const stale = p.progress_updated_at && Date.now() - new Date(p.progress_updated_at).getTime() > SLA.progressStale;
     const snapshots = p.attachments.filter((a) => a.kind === "snapshot").sort((a, b) => b.created_at.localeCompare(a.created_at));
     const latestSnapAt = snapshots[0]?.created_at ?? p.paid_at;
-    const snapshotDue = p.category !== "content_writing" && latestSnapAt && Date.now() - new Date(latestSnapAt).getTime() > SLA.progressStale;
-    const liveDocCategory = p.category === "content_writing";
+    const liveDocCategory = isWrittenLiveCategory(p.category);
+    const snapshotDue = !liveDocCategory && latestSnapAt && Date.now() - new Date(latestSnapAt).getTime() > SLA.progressStale;
 
     return (
       <Panel title="Work in progress" tone={blocked.length ? "warning" : undefined} actions={p.deadline_utc ? <SlaClock deadline={p.deadline_utc} warnWithin={24 * HOUR} /> : null}>
@@ -328,7 +329,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
             <Button variant="primary" onClick={() => setProgressOpen(true)}>
               <TrendingUp /> Update progress
             </Button>
-            {p.category !== "content_writing" ? (
+            {!liveDocCategory ? (
               <Button variant={snapshotDue ? "client" : "outline"} onClick={() => setSnapshotOpen(true)}>
                 <Camera /> Post snapshot
               </Button>
@@ -416,7 +417,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
               <HandCoins /> Release payout
             </Button>
           ) : null}
-          {me.segment === "qqd" && (p.revision_count >= FREE_REVISIONS || p.paid_revision_pending) ? (
+          {me.segment === "qqd" && (p.revision_count >= FREE_REVISIONS + (p.extra_free_revisions ?? 0) || p.paid_revision_pending) ? (
             <Button asChild variant="primary">
               <Link to={`/quotes/${p.id}`}>Send paid revision quote <ArrowRight /></Link>
             </Button>
@@ -629,9 +630,10 @@ function TeamPanel({ p, canAct }: { p: Project; canAct: boolean }) {
 }
 
 function OfferStatus({ d }: { d: ProjectDoer }) {
+  const pendingLink = d.status === "accepted" && !d.working_link;
   const map: Record<ProjectDoer["status"], { label: string; tone: React.ComponentProps<typeof Pill>["tone"] }> = {
     offered: { label: "Offer open", tone: "info" },
-    accepted: { label: "Working", tone: "success" },
+    accepted: pendingLink ? { label: "Pending link", tone: "warning" } : { label: "Working", tone: "success" },
     declined: { label: "Declined", tone: "neutral" },
     expired: { label: "Expired", tone: "neutral" },
     removed: { label: "Withdrawn", tone: "neutral" },
@@ -838,7 +840,7 @@ function MoneyPanel({ p }: { p: Project }) {
           { k: "Doer payouts", v: <span><Money amount={payouts} />{offered ? <span className="block text-[11px] text-ink-3">+ {formatInr(offered)} in open offers</span> : null}</span> },
           { k: "AssignX share", v: margin !== null ? <span className={cn("font-bold tabular", margin < 0 ? "text-danger-ink" : "text-success-ink")}>{formatInr(margin)}</span> : "Not set" },
           { k: "Quoted by", v: qqd?.full_name ?? "Not yet" },
-          { k: "Supervisor", v: <span className="flex flex-wrap items-center gap-1">{sup?.full_name ?? "Unassigned"}{me.segment === "qqd" && p.supervisor_id && (isWorkingStatus(p.status) || p.status === "in_review" || p.status === "delivered") ? <ChangeSupervisorButton p={p} /> : null}</span> },
+          { k: "Supervisor", v: <span className="flex flex-wrap items-center gap-1">{sup?.full_name ?? "Unassigned"}{me.segment === "qqd" && p.supervisor_id && (p.status === "in_progress" || p.status === "in_review" || p.status === "delivered") ? <ChangeSupervisorButton p={p} /> : null}</span> },
           { k: "Revisions used", v: `${p.revision_count} of ${FREE_REVISIONS} free` },
           ...(p.invoice_number ? [{ k: "Invoice", v: <span className="font-mono text-xs">{p.invoice_number}</span> }] : []),
           ...(p.razorpay_payment_id ? [{ k: "Payment ref", v: <span className="font-mono text-xs">{p.razorpay_payment_id}</span> }] : []),

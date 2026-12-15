@@ -7,10 +7,15 @@
  * section.
  */
 import type {
+  CategoryAnswer,
   CategorySlug,
+  Channel,
   Flag,
+  Operator,
+  Project,
   ProjectStatus,
   Segment,
+  Ticket,
   TicketCategory,
   TicketPriority,
   TicketStatus,
@@ -20,20 +25,68 @@ import { HOUR, MINUTE } from "./datetime";
 
 /* Categories (PRD 3.3, 4.4) ------------------------------------------ */
 
-/** Labels from the backend (WorkService.getCategories), expert names from chat.constants CATEGORY_DISCIPLINE. */
-export const CATEGORIES: Record<CategorySlug, { label: string; short: string; expert: string }> = {
-  website_development: { label: "Website Development", short: "Website", expert: "Development Expert" },
-  mobile_app_development: { label: "Mobile App Development", short: "Mobile app", expert: "Development Expert" },
-  ui_ux_design: { label: "UI/UX Design", short: "UI/UX", expert: "Design Expert" },
-  graphic_design: { label: "Graphic Design", short: "Graphics", expert: "Design Expert" },
-  video_editing: { label: "Video Editing", short: "Video", expert: "Media Expert" },
-  ai_automation: { label: "AI & Automation", short: "Automation", expert: "Automation Expert" },
-  digital_marketing: { label: "Digital Marketing", short: "Marketing", expert: "Marketing Expert" },
-  content_writing: { label: "Content Writing", short: "Writing", expert: "Writing Expert" },
-  other: { label: "Other", short: "Other", expert: "Expert" },
+export interface CategoryMeta {
+  label: string;
+  short: string;
+  expert: string;
+}
+
+const DEFAULT_CATEGORIES: Record<CategorySlug, CategoryMeta> = {
+  writing: { label: "Writing & Content", short: "Writing", expert: "Writing Expert" },
+  design: { label: "Design", short: "Design", expert: "Design Expert" },
+  creative: { label: "Creative & Media", short: "Media", expert: "Media Expert" },
+  it: { label: "IT & Software", short: "Software", expert: "Development Expert" },
+  ai: { label: "AI Agents & Automations", short: "Automation", expert: "Automation Expert" },
+  marketing: { label: "Marketing", short: "Marketing", expert: "Marketing Expert" },
+  research: { label: "Research & Business", short: "Research", expert: "Research Expert" },
+  other: { label: "Something Else", short: "Other", expert: "Expert" },
 };
 
+/** Mutable catalogue hydrated from config at startup when supplied (PRD 3.3). */
+export const CATEGORIES: Record<CategorySlug, CategoryMeta> = { ...DEFAULT_CATEGORIES };
+
 export const CATEGORY_SLUGS = Object.keys(CATEGORIES) as CategorySlug[];
+
+export function configureCategories(
+  entries: Array<{ slug: CategorySlug; label?: string; short?: string; expert?: string }>,
+): void {
+  for (const item of entries) {
+    if (!(item.slug in DEFAULT_CATEGORIES)) continue;
+    CATEGORIES[item.slug] = {
+      label: item.label ?? CATEGORIES[item.slug].label,
+      short: item.short ?? CATEGORIES[item.slug].short,
+      expert: item.expert ?? CATEGORIES[item.slug].expert,
+    };
+  }
+}
+
+/** Live document viewer applies to Writing & Content and Research & Business (PRD 3.1, 9.3). */
+export function isWrittenLiveCategory(category: CategorySlug): boolean {
+  return category === "writing" || category === "research";
+}
+
+/**
+ * PRD 11.2 / 2312: Writing & Content always needs an originality and AI report;
+ * Research & Business requires one whenever deliverables include prose or reports.
+ */
+export function requiresQualityReport(
+  project: Pick<Project, "category" | "category_answers" | "title" | "description" | "qc">,
+): boolean {
+  if (project.category === "writing") return true;
+  if (project.category !== "research") return false;
+  if (project.qc?.checks.originality) return true;
+  const text = [
+    project.title,
+    project.description,
+    ...(project.category_answers ?? []).map((a: CategoryAnswer) => `${a.question} ${a.answer}`),
+  ]
+    .join(" ")
+    .toLowerCase();
+  if (/\b(report|written summary|business plan|teardown|market research|prose|whitepaper|memo)\b/.test(text)) {
+    return true;
+  }
+  return !/\b(spreadsheet|slide deck|slides only|pitch deck)\b/.test(text);
+}
 
 /* Segments (PRD 11) --------------------------------------------------- */
 
@@ -55,28 +108,29 @@ export const SEGMENTS: Record<Segment, { label: string; long: string; blurb: str
   },
 };
 
-/* Project status (PRD 9.2) -------------------------------------------- */
+/* Project status (PRD 9.2, 17.4) -------------------------------------- */
 
 export type Tone = "neutral" | "info" | "success" | "warning" | "danger" | "violet" | "primary";
 
+export const PROJECT_STATUSES: ProjectStatus[] = [
+  "awaiting_quote",
+  "awaiting_payment",
+  "in_progress",
+  "in_review",
+  "delivered",
+  "completed",
+  "cancelled",
+];
+
 export const STATUS: Record<ProjectStatus, { label: string; client: string; tone: Tone }> = {
-  draft: { label: "Draft", client: "Draft", tone: "neutral" },
-  // The backend's create flow starts here: submitted, nobody has quoted yet.
-  under_review: { label: "New request", client: "Under review", tone: "warning" },
   awaiting_quote: { label: "Awaiting quote", client: "Preparing your quote", tone: "warning" },
   awaiting_payment: { label: "Awaiting payment", client: "Quote ready", tone: "info" },
   in_progress: { label: "In progress", client: "In progress", tone: "primary" },
   in_review: { label: "Quality check", client: "Final checks", tone: "violet" },
-  delivered: { label: "Delivered", client: "Ready for approval", tone: "info" },
-  revision_requested: { label: "Changes requested", client: "Changes in progress", tone: "danger" },
+  delivered: { label: "Delivered", client: "Ready for your approval", tone: "info" },
   completed: { label: "Completed", client: "Completed", tone: "success" },
   cancelled: { label: "Cancelled", client: "Cancelled", tone: "neutral" },
 };
-
-/** Backend statuses that mean "nobody has quoted yet" (the create flow starts at under_review). */
-export const isAwaitingQuoteStatus = (s: ProjectStatus) => s === "under_review" || s === "awaiting_quote";
-/** Backend statuses that mean work is underway (a revision request sends work back to it). */
-export const isWorkingStatus = (s: ProjectStatus) => s === "in_progress" || s === "revision_requested";
 
 export const URGENCY: Record<Urgency, { label: string; tone: Tone; rank: number }> = {
   urgent: { label: "Urgent", tone: "danger", rank: 0 },
@@ -105,6 +159,21 @@ export const SUPERVISOR_CAPACITY_WARN = 4;
 export const DOER_CONCURRENCY_CAP = 3;
 /** Direct offers that must fail before the open pool unlocks (FR-SV-008). */
 export const OPEN_POOL_AFTER_FAILED_OFFERS = 2;
+
+/** SP-21 / PRD 5.2: fallback opens after 2 failed offers or when sourcing hits the 2h SLA. */
+export function isSourcingFallbackUnlocked(
+  p: { failed_offer_count: number; supervisor_assigned_at: string | null },
+  now = Date.now(),
+): boolean {
+  if (p.failed_offer_count >= OPEN_POOL_AFTER_FAILED_OFFERS) return true;
+  if (!p.supervisor_assigned_at) return false;
+  return now - new Date(p.supervisor_assigned_at).getTime() >= SLA.sourcing.target;
+}
+
+/** SP-18 / PRD 11.3: refund requests and conduct reports default to High priority. */
+export function defaultTicketPriority(category: string): "high" | "normal" {
+  return category === "refund_request" || category === "conduct" ? "high" : "normal";
+}
 export const FREE_REVISIONS = 3;
 export const MAX_FLAGS = 3;
 export const QUOTE_NOTE_MAX = 500;
@@ -130,56 +199,50 @@ export const TDS_RATE_PERCENT = 10;
 export const TDS_THRESHOLD_INR = 50_000_00;
 export const RESERVE_PERCENT_OF_MARGIN = 10;
 
-/* QC checklists -------------------------------------------- */
+/* QC checklists (PRD 11.2) -------------------------------------------- */
 
 export const QC_CHECKLISTS: Record<CategorySlug, { id: string; label: string }[]> = {
-  website_development: [
-    { id: "tested", label: "Functionality tested" },
-    { id: "review", label: "Code reviewed" },
-    { id: "security", label: "Basic security checks" },
-    { id: "handover", label: "Documentation and handover" },
-  ],
-  mobile_app_development: [
-    { id: "tested", label: "Tested on the target devices" },
-    { id: "review", label: "Code reviewed" },
-    { id: "security", label: "Basic security checks" },
-    { id: "store", label: "Store build and handover notes" },
-  ],
-  ui_ux_design: [
-    { id: "source", label: "Editable source files present" },
-    { id: "flows", label: "All agreed screens and flows covered" },
-    { id: "states", label: "Empty, error and loading states shown" },
-    { id: "brand", label: "Brand consistency" },
-  ],
-  graphic_design: [
-    { id: "source", label: "Editable source files present" },
-    { id: "licensed", label: "Licensed assets only" },
-    { id: "formats", label: "Required formats and resolutions" },
-    { id: "brand", label: "Brand consistency" },
-  ],
-  video_editing: [
-    { id: "licensed", label: "Licensed music and footage" },
-    { id: "export", label: "Export quality" },
-    { id: "aspect", label: "Format and aspect ratio" },
-    { id: "audio", label: "Audio levels" },
-  ],
-  ai_automation: [
-    { id: "e2e", label: "End-to-end run tested" },
-    { id: "credentials", label: "Credentials handled safely" },
-    { id: "errors", label: "Error handling present" },
-    { id: "handover", label: "Handover documentation" },
-  ],
-  digital_marketing: [
-    { id: "goal", label: "Deliverables match the stated goal" },
-    { id: "sources", label: "Data sources verified" },
-    { id: "access", label: "Account access returned" },
-  ],
-  content_writing: [
+  writing: [
     { id: "brief", label: "Brief coverage" },
     { id: "report", label: "Originality and AI report attached" },
     { id: "facts", label: "Factual accuracy" },
     { id: "tone", label: "Tone match" },
     { id: "format", label: "Formatting" },
+  ],
+  design: [
+    { id: "source", label: "Editable source files present" },
+    { id: "licensed", label: "Licensed assets only" },
+    { id: "formats", label: "Required formats and resolutions" },
+    { id: "brand", label: "Brand consistency" },
+  ],
+  creative: [
+    { id: "licensed", label: "Licensed music and footage" },
+    { id: "export", label: "Export quality" },
+    { id: "aspect", label: "Format and aspect ratio" },
+    { id: "audio", label: "Audio levels" },
+  ],
+  it: [
+    { id: "tested", label: "Functionality tested" },
+    { id: "review", label: "Code reviewed" },
+    { id: "security", label: "Basic security checks" },
+    { id: "handover", label: "Documentation and handover" },
+  ],
+  ai: [
+    { id: "e2e", label: "End-to-end run tested" },
+    { id: "credentials", label: "Credentials handled safely" },
+    { id: "errors", label: "Error handling present" },
+    { id: "handover", label: "Handover documentation" },
+  ],
+  marketing: [
+    { id: "goal", label: "Deliverables match the stated goal" },
+    { id: "sources", label: "Data sources verified" },
+    { id: "access", label: "Account access returned" },
+  ],
+  research: [
+    { id: "sources", label: "Sources verified" },
+    { id: "accuracy", label: "Data accuracy" },
+    { id: "originality", label: "Originality report where prose" },
+    { id: "conclusions", label: "Conclusions supported" },
   ],
   other: [],
 };
@@ -229,3 +292,46 @@ export const CLIENT_LABEL = {
   coordinator: "Coordinator",
   support: "Support",
 } as const;
+
+/* Chat posting policy (PRD 13.1, 4.3) --------------------------------- */
+
+export function hasOpenProjectTicket(
+  project: Pick<Project, "id" | "code">,
+  tickets: ReadonlyArray<Pick<Ticket, "project_id" | "project_code" | "status">>,
+): boolean {
+  return tickets.some(
+    (t) => TICKET_STATUS[t.status].open && (t.project_id === project.id || (Boolean(project.code) && t.project_code === project.code)),
+  );
+}
+
+/**
+ * Single source of truth for whether a staff operator may post in a project channel.
+ * External flags (like server `canSend`) may only tighten this decision, never loosen it.
+ */
+export function chatPostBlockReason(
+  project: Pick<Project, "id" | "code" | "status" | "supervisor_id" | "chat_can_send">,
+  channel: Channel,
+  actor: Pick<Operator, "id" | "segment">,
+  tickets: ReadonlyArray<Pick<Ticket, "project_id" | "project_code" | "status">>,
+): string | null {
+  if (project.status === "completed" || project.status === "cancelled") {
+    return "This thread is read-only now.";
+  }
+  if (actor.segment === "qqd") {
+    if (channel === "internal") return "QQD can read this chat but not post.";
+    if (project.supervisor_id) return "The supervisor is the coordinator now. Message them instead.";
+  }
+  if (actor.segment === "support") {
+    if (channel === "internal") return "Support can read this chat but not post.";
+    if (!hasOpenProjectTicket(project, tickets)) {
+      return "Support can post in the client chat only during an open ticket.";
+    }
+  }
+  if (actor.segment === "supervisor" && project.supervisor_id !== actor.id) {
+    return "Only the assigned supervisor can post.";
+  }
+  if (project.chat_can_send?.[channel] === false) {
+    return "You can read this chat but not post.";
+  }
+  return null;
+}

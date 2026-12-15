@@ -19,7 +19,7 @@
  */
 
 import * as db from "../src/demo/db";
-import { QC_CHECKLISTS, RESERVE_PERCENT_OF_MARGIN, OPEN_POOL_AFTER_FAILED_OFFERS, FREE_REVISIONS } from "../src/lib/config";
+import { QC_CHECKLISTS, RESERVE_PERCENT_OF_MARGIN, OPEN_POOL_AFTER_FAILED_OFFERS, FREE_REVISIONS, requiresQualityReport, isSourcingFallbackUnlocked } from "../src/lib/config";
 import { detectBriefPii } from "../src/lib/input-safety";
 import { checkWorkspaceUrl } from "../src/lib/safe-url";
 import { percentOf } from "../src/lib/money";
@@ -219,7 +219,7 @@ async function runTests() {
     assert(savedQc?.originality_pct === 98 && savedQc?.ai_score_pct === 2, "Originality and AI percentages persisted on QcRecord");
 
     db.addDeliverable(qcTarget.id, "final_deliverable.pdf", "deliverable", supervisor);
-    if (qcTarget.category === "content_writing") {
+    if (requiresQualityReport(qcTarget)) {
       db.addDeliverable(qcTarget.id, "originality_report.pdf", "quality_report", supervisor);
     }
 
@@ -453,6 +453,113 @@ async function runTests() {
   const attention = db.read.payoutAttention();
   assert(attention.payouts.some((po) => po.kind === "failed"), "Payout attention queue surfaces failed transfers for retry");
   assert(attention.reserves.held_inr >= 0 && attention.reserves.released_inr >= 0, "Payout attention reports reserve balances");
+
+  // -------------------------------------------------------------
+  // Test 16: Batch 3 PRD P1 Rules (SP-09..SP-15)
+  // -------------------------------------------------------------
+  console.log("\n15. Testing PRD P1 Rules (SP-09 to SP-15):");
+  // SP-09: pre-doer refund executes without fault decision
+  if (preDoerRefund) {
+    db.executeRefund(preDoerRefund.id, "op-meera");
+    const execPreDoer = db.read.refunds().find((r) => r.id === preDoerRefund.id);
+    assert(execPreDoer?.status === "executed" && execPreDoer.liability_decision === "company_process", "Pre-doer refund executes without fault decision and records company responsibility");
+    assert(Boolean(execPreDoer?.credit_note_number), "Refund execution assigns a credit note number");
+  }
+
+  // SP-11: category change and out-of-scope decline
+  const quoteProj = db.read.projects("op-meera").find((pr) => pr.status === "awaiting_quote");
+  if (quoteProj) {
+    const altCat = quoteProj.category === "research" ? "writing" : "research";
+    db.changeProjectCategory(quoteProj.id, altCat, "op-meera");
+    assert(db.read.project(quoteProj.id, "op-meera").category === altCat, "QQD can re-categorize an awaiting_quote project");
+  }
+
+  // SP-13: chargeback draws down held reserve and writes immutable ledger + audit entry
+  const heldBeforeCb = db.read.payoutAttention().reserves.held_inr;
+  if (heldBeforeCb > 10_000) {
+    const reserveProject = db.read.projects("op-meera").find((pr) => pr.status === "completed");
+    if (reserveProject) {
+      db.recordChargeback(reserveProject.id, 10_000, "dp_QA001", "Simulated cardholder dispute for QA check", "op-meera");
+      const heldAfterCb = db.read.payoutAttention().reserves.held_inr;
+      assert(heldAfterCb === Math.max(0, heldBeforeCb - 10_000), "Chargeback draws down held reserve");
+      assert(db.read.ledger().some((lg) => lg.type === "chargeback" && lg.provider_ref === "dp_QA001"), "Chargeback writes immutable ledger row");
+    }
+  }
+
+  // SP-12: deliverable stays hidden from client until client approves
+  const inRev = db.read.projects("op-meera").find((pr) => pr.status === "in_review");
+  if (inRev) {
+    db.addDeliverable(inRev.id, "final-deliverable-qa.pdf", "deliverable", "op-meera"); // Also verifies SP-14 QQD action
+    if (requiresQualityReport(inRev.category)) {
+      db.addDeliverable(inRev.id, "originality-qa.pdf", "quality_report", "op-meera");
+    }
+    const items = QC_CHECKLISTS[inRev.category];
+    const checks = Object.fromEntries(items.map((item) => [item.id, true]));
+    db.saveQc(inRev.id, { checks, custom_checks: [{ id: "c-qa", label: "QA verification", done: true }], notes: "QA clean", originality_pct: 98, ai_score_pct: 4 }, "op-meera");
+    db.deliver(inRev.id, "Delivering via QQD authority check for client review.", "op-meera");
+    const deliveredProj = db.read.project(inRev.id, "op-meera");
+    const hiddenDeliv = deliveredProj.attachments.filter((a) => a.kind === "deliverable");
+    assert(hiddenDeliv.length > 0 && hiddenDeliv.every((a) => !a.client_visible), "Delivered deliverables stay client_visible=false until approval");
+    db.simulateClientApprove(inRev.id);
+    const approvedProj = db.read.project(inRev.id, "op-meera");
+    assert(approvedProj.attachments.some((a) => a.kind === "deliverable" && a.client_visible), "Client approval unlocks deliverable visibility");
+  }
+
+  // SP-15: cannot disable in-app notifications
+  let disabledBlocked = false;
+  try {
+    db.savePreferences("op-kabir", { notify_in_app: false, notify_sound: true, notify_desktop: false, quiet_from: null, quiet_to: null });
+  } catch {
+    disabledBlocked = true;
+  }
+  assert(disabledBlocked, "In-app notifications cannot be disabled via preferences");
+
+  // -------------------------------------------------------------
+  // Test 17: Batch 4 PRD P2 Rules (SP-18, SP-19, SP-20, SP-21, SP-25)
+  // -------------------------------------------------------------
+  console.log("\n16. Testing PRD P2 Rules (SP-18 to SP-25):");
+  // SP-18: conduct escalation defaults priority to high when omitted
+  const liveKabirProj = db.read.projects("op-kabir").find((pr) => pr.status === "in_progress" && pr.supervisor_id === "op-kabir")!;
+  assert(Boolean(liveKabirProj), "Found active Kabir-supervised project for P2 ticket tests");
+  const conductTkt = db.escalateToSupport(
+    liveKabirProj.id,
+    { category: "conduct", subject: "Direct contact request observed", body: "Doer hinted at sharing an external messaging handle." },
+    "op-kabir",
+  );
+  assert(conductTkt.priority === "high", "Conduct ticket escalation defaults priority to high");
+
+  // SP-25: grantFreeRevision, expediteTicketProject, reissueInvoice
+  db.grantFreeRevision(conductTkt.id, "op-devika");
+  db.expediteTicketProject(conductTkt.id, "op-devika");
+  const prevInv = db.read.project(liveKabirProj.id, "op-meera").invoice_number;
+  db.reissueInvoice(conductTkt.id, "op-devika");
+  const afterSupport = db.read.project(liveKabirProj.id, "op-meera");
+  assert((afterSupport.extra_free_revisions ?? 0) >= 1 && afterSupport.urgency === "urgent", "Support complaint actions grant free revision and expedite project");
+  assert(afterSupport.invoice_number !== prevInv && Boolean(afterSupport.invoice_number?.includes("-R")), "Reissuing invoice bumps invoice revision suffix");
+
+  // SP-19: captured gateway_fee_inr is recorded at payment and overrides fallback on refund
+  const qProj = db.read.projects("op-meera").find((pr) => pr.status === "awaiting_quote");
+  if (qProj) {
+    db.sendQuote(qProj.id, { amount: 2_000_00, currency: "INR", delivery_duration_hours: 1, note: "Captured fee refund check" }, "op-meera");
+    db.simulatePayment(qProj.id);
+    db.assignSupervisor(qProj.id, "op-kabir", "op-meera");
+    const paidQProj = db.read.project(qProj.id, "op-meera");
+    assert(paidQProj.gateway_fee_inr === 4_000, "Payment settlement records captured gateway fee (2% demo default)");
+    const feeTicket = db.escalateToSupport(qProj.id, { category: "refund_request", subject: "Refund fee check", body: "Client cancelled immediately after checkout; verify captured gateway fee." }, "op-kabir");
+    assert(feeTicket.priority === "high", "Refund request escalation defaults priority to high");
+    db.recommendRefund(feeTicket.id, { kind: "full", amount: 2_000_00, currency: "INR", note: "Full pre-doer refund minus actual captured payment fee." }, "op-devika");
+    const rf = db.read.refunds().find((r) => r.ticket_reference === feeTicket.reference);
+    assert(rf?.gateway_fee_inr === 4_000, "Refund uses captured gateway_fee_inr instead of hardcoded 2.5%");
+  }
+
+  // SP-20: per-doer completion report seeded on training modules
+  const withPerDoer = db.read.training().filter((m) => (m.completion_by_doer?.length ?? 0) > 0);
+  assert(withPerDoer.length > 0, "Training modules expose per-doer completion reports");
+
+  // SP-21: 2h sourcing SLA unlocks open pool and self-assign fallback even with 0 failed offers
+  const staleSourcingUnlocked = isSourcingFallbackUnlocked({ failed_offer_count: 0, supervisor_assigned_at: new Date(Date.now() - 2.5 * 3_600_000).toISOString() });
+  const freshSourcingLocked = isSourcingFallbackUnlocked({ failed_offer_count: 0, supervisor_assigned_at: new Date(Date.now() - 30 * 60_000).toISOString() });
+  assert(staleSourcingUnlocked && !freshSourcingLocked, "Sourcing fallback unlocks after 2h SLA while remaining locked earlier");
 
   console.log(`\n=================================================`);
   console.log(`QA Phase 2 Summary: ${passed} passed, ${failed} failed`);

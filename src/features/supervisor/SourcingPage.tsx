@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 import { isSourcing } from "@/features/projects/queues";
 import { OfferDialog } from "@/features/projects/OfferDialog";
 import type { Project } from "@/types/domain";
-import { CATEGORIES, OPEN_POOL_AFTER_FAILED_OFFERS, SLA } from "@/lib/config";
+import { CATEGORIES, isSourcingFallbackUnlocked, OPEN_POOL_AFTER_FAILED_OFFERS, SLA } from "@/lib/config";
 import { readSla, slaRank } from "@/lib/sla";
 import { formatRelative, HOUR } from "@/lib/datetime";
 
@@ -52,7 +52,7 @@ export default function SourcingPage() {
 function SourcingCard({ p, onOffer }: { p: Project; onOffer: () => void }) {
   const open = p.doers.filter((d) => d.status === "offered");
   const history = p.doers.filter((d) => d.status === "declined" || d.status === "expired");
-  const unlocked = p.failed_offer_count >= OPEN_POOL_AFTER_FAILED_OFFERS;
+  const unlocked = isSourcingFallbackUnlocked(p);
   return (
     <section className="flex flex-col rounded-2xl border border-line-card bg-surface p-5 shadow-soft-sm">
       <div className="flex flex-wrap items-center gap-2">
@@ -87,7 +87,7 @@ function SourcingCard({ p, onOffer }: { p: Project; onOffer: () => void }) {
         <Button variant="primary" onClick={onOffer}>
           <UserPlus /> {p.failed_offer_count >= 2 ? "Raise and re-offer" : "Offer to a doer"}
         </Button>
-        {unlocked ? <Pill tone="warning" dot={false}>Open pool unlocked</Pill> : <span className="text-xs text-ink-3">{p.failed_offer_count} of {OPEN_POOL_AFTER_FAILED_OFFERS} failed offers until open pool</span>}
+        {unlocked ? <Pill tone="warning" dot={false}>Open pool unlocked</Pill> : <span className="text-xs text-ink-3">{p.failed_offer_count} of {OPEN_POOL_AFTER_FAILED_OFFERS} failed offers or 2h SLA until open pool</span>}
         <Button asChild variant="ghost" size="sm" className="ml-auto">
           <Link to={`/projects/${p.id}`}>Open <ArrowRight /></Link>
         </Button>

@@ -106,7 +106,6 @@ let inflightRefresh: Promise<boolean> | null = null;
 export async function refreshRestSession(): Promise<boolean> {
   if (inflightRefresh) return inflightRefresh;
   const refreshToken = getRestRefreshToken();
-  if (!refreshToken) return false;
 
   inflightRefresh = (async () => {
     try {
@@ -115,18 +114,17 @@ export async function refreshRestSession(): Promise<boolean> {
         headers: buildPortalHeaders(undefined, false, "POST"),
         credentials: "include",
         signal: requestTimeoutSignal(12_000),
-        body: JSON.stringify({ refreshToken }),
+        body: refreshToken ? JSON.stringify({ refreshToken }) : JSON.stringify({}),
       });
       if (!res.ok) {
         clearRestTokens();
         return false;
       }
-      const data = (await res.json()) as { accessToken?: string; refreshToken?: string };
-      if (!data.accessToken) {
-        clearRestTokens();
-        return false;
+      const data = (await res.json().catch(() => ({}))) as { accessToken?: string; refreshToken?: string };
+      // When the backend migrates to httpOnly session cookies (NFR-011), refresh succeeds without JS-readable tokens.
+      if (data.accessToken) {
+        setRestTokens(data.accessToken, data.refreshToken);
       }
-      setRestTokens(data.accessToken, data.refreshToken);
       return true;
     } catch {
       return false;

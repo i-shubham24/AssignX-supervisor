@@ -61,6 +61,9 @@ export const fetchApplications = () => call(GET("/api/portal/supervisor-applicat
 export const fetchWorkspaceLogins = () => call(GET("/api/portal/workspace-logins"), db.read.workspaceLogins);
 export const fetchRateBands = () => call(GET("/api/portal/rate-reference"), db.read.rateBands);
 export const fetchLedger = () => call(GET("/api/portal/ledger"), db.read.ledger);
+export const fetchAuditLog = () => call(GET("/api/portal/audit"), db.read.audit);
+export const fetchStalled = (actor: string) =>
+  call(GET("/api/portal/queues/stalled"), () => db.read.stalled(actor), 120);
 export const fetchActivity = () => call(GET("/api/portal/activity"), db.read.activity, 120);
 export const fetchNotifications = (segment: Segment) =>
   env.backendMode === "rest"
@@ -76,6 +79,18 @@ export const sendQuote = (projectId: string, input: QuoteInput, actor: string, i
     latency: 420,
     body: input,
     idempotencyKey: idempotencyKey ?? newIdempotencyKey("quote"),
+  });
+export const changeProjectCategory = (projectId: string, category: Parameters<typeof db.changeProjectCategory>[1], actor: string) =>
+  call(PATCH(`/api/portal/projects/${encodeURIComponent(projectId)}/category`), () => db.changeProjectCategory(projectId, category, actor), {
+    body: { category },
+  });
+export const declineProject = (projectId: string, reason: string, actor: string) =>
+  call(POST(`/api/portal/projects/${encodeURIComponent(projectId)}/decline`), () => db.declineProject(projectId, reason, actor), {
+    body: { reason },
+  });
+export const recordChargeback = (projectId: string, amountInr: number, reference: string, reason: string, actor: string) =>
+  call(POST(`/api/portal/projects/${encodeURIComponent(projectId)}/chargeback`), () => db.recordChargeback(projectId, amountInr, reference, reason, actor), {
+    body: { amount_inr: amountInr, provider_ref: reference, reason },
   });
 export const assignSupervisor = (projectId: string, supervisorId: string, actor: string) =>
   call(POST(`/api/portal/projects/${encodeURIComponent(projectId)}/assign-supervisor`), () => db.assignSupervisor(projectId, supervisorId, actor), {
@@ -305,6 +320,18 @@ export const resolveTicket = (ticketId: string, resolution: string, actor: strin
 export const recommendRefund = (ticketId: string, rec: NonNullable<Ticket["refund_recommendation"]>, actor: string) =>
   call(POST(`/api/portal/tickets/${encodeURIComponent(ticketId)}/recommend-refund`), () => db.recommendRefund(ticketId, rec, actor), {
     body: rec,
+  });
+export const grantFreeRevision = (ticketId: string, actor: string) =>
+  call(POST(`/api/portal/tickets/${encodeURIComponent(ticketId)}/grant-free-revision`), () => db.grantFreeRevision(ticketId, actor), {
+    body: { ticket_id: ticketId },
+  });
+export const expediteTicketProject = (ticketId: string, actor: string) =>
+  call(POST(`/api/portal/tickets/${encodeURIComponent(ticketId)}/expedite`), () => db.expediteTicketProject(ticketId, actor), {
+    body: { ticket_id: ticketId },
+  });
+export const reissueInvoice = (ticketId: string, actor: string) =>
+  call(POST(`/api/portal/tickets/${encodeURIComponent(ticketId)}/reissue-invoice`), () => db.reissueInvoice(ticketId, actor), {
+    body: { ticket_id: ticketId },
   });
 /** PRD 11.3: the project's supervisor decides doer fault before QQD executes. */
 export const decideLiability = (refundId: string, decision: NonNullable<RefundRequest["liability_decision"]>, reason: string, partialInr: number | null, actor: string) =>

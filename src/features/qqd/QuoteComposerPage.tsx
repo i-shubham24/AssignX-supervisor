@@ -4,7 +4,7 @@ import { AlertTriangle, ArrowRight, CalendarClock, Eye, Paperclip, Send } from "
 import { useAction, useProject, useRateBands } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
-import { CATEGORIES, FREE_REVISIONS, PLATFORM_SHARE_PERCENT, QUOTE_CURRENCY, QUOTE_NOTE_MAX, REVENUE_SPLIT, SLA, URGENCY } from "@/lib/config";
+import { CATEGORIES, CATEGORY_SLUGS, FREE_REVISIONS, PLATFORM_SHARE_PERCENT, QUOTE_CURRENCY, QUOTE_NOTE_MAX, REVENUE_SPLIT, SLA, URGENCY } from "@/lib/config";
 import { formatDateTime, formatRelative, HOUR, hoursToLabel } from "@/lib/datetime";
 import { formatInr, formatMoney, parseMajorToMinor } from "@/lib/money";
 import { revenueSplit } from "@/lib/margin";
@@ -17,7 +17,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { ChatThread } from "@/features/projects/ChatThread";
-import type { Project } from "@/types/domain";
+import type { CategorySlug, Project } from "@/types/domain";
 
 export default function QuoteComposerPage() {
   const { id = "" } = useParams();
@@ -37,11 +37,23 @@ function Composer({ p }: { p: Project }) {
   const [duration, setDuration] = useState<string>("72");
   const [note, setNote] = useState(p.quote_note ?? "");
   const [changing, setChanging] = useState(false);
+  const [nextCategory, setNextCategory] = useState<CategorySlug>(p.category);
+  const [declineReason, setDeclineReason] = useState("Academic or coursework task (out of scope per service terms).");
+  const [declineOpen, setDeclineOpen] = useState(false);
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
   // INR only for now (PM decision).
   const currency = QUOTE_CURRENCY;
 
   const isPaidRevisionTarget = p.status === "delivered" && (p.revision_count >= FREE_REVISIONS || Boolean(p.paid_revision_pending));
+
+  const recategorize = useAction(
+    () => api.changeProjectCategory(p.id, nextCategory, me.id),
+    { success: () => `Category updated to ${CATEGORIES[nextCategory].label}.` },
+  );
+  const decline = useAction(
+    () => api.declineProject(p.id, declineReason, me.id),
+    { success: "Project declined as out of scope.", onSuccess: () => setDeclineOpen(false) },
+  );
 
   const send = useAction(
     () => {
@@ -122,7 +134,52 @@ function Composer({ p }: { p: Project }) {
                 ))}
               </div>
             ) : null}
-            {p.category === "other" ? <p className="mt-4 rounded-xl bg-info-bg p-3 text-xs text-info-ink">Set a real category before quoting. Decline academic, coursework or exam work.</p> : null}
+            {p.status === "awaiting_quote" ? (
+              <div className="mt-4 rounded-xl border border-line-card bg-surface-2 p-3 text-xs space-y-2.5">
+                {p.category === "other" ? (
+                  <p className="font-semibold text-info-ink">Set an internal discipline before quoting, or decline academic / cyber-security work.</p>
+                ) : null}
+                <div className="flex flex-wrap items-end gap-2">
+                  <div className="min-w-[200px] flex-1">
+                    <Field label="Discipline category">
+                      {({ id }) => (
+                        <Select
+                          id={id}
+                          value={nextCategory}
+                          onChange={(v) => setNextCategory(v as CategorySlug)}
+                          options={CATEGORY_SLUGS.map((slug) => ({ value: slug, label: CATEGORIES[slug].label }))}
+                        />
+                      )}
+                    </Field>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={nextCategory === p.category}
+                    loading={recategorize.isPending}
+                    onClick={() => recategorize.mutate(undefined)}
+                  >
+                    Save category
+                  </Button>
+                  <Button size="sm" variant="danger" onClick={() => setDeclineOpen((o) => !o)}>
+                    Decline out-of-scope
+                  </Button>
+                </div>
+                {declineOpen ? (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-line-subtle pt-2.5">
+                    <Input
+                      value={declineReason}
+                      onChange={(e) => setDeclineReason(e.target.value)}
+                      placeholder="Reason shown in cancellation log"
+                      className="min-w-[220px] flex-1"
+                    />
+                    <Button size="sm" variant="danger" disabled={declineReason.trim().length < 10} loading={decline.isPending} onClick={() => decline.mutate(undefined)}>
+                      Confirm decline
+                    </Button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </Panel>
           <section className="flex h-[70vh] flex-col xl:h-[460px] overflow-hidden rounded-2xl border border-line-card bg-surface shadow-soft-sm">
             <div className="flex items-center justify-between border-b border-line-subtle px-4 py-2.5">

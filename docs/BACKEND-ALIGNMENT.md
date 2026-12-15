@@ -37,36 +37,38 @@ All surfaces standardize on the **NestJS 11 + TypeScript + Prisma 6 + PostgreSQL
 2. **CORS origins**: Add `http://localhost:3200`, `http://127.0.0.1:3200`, and `https://assign-x-supervisor.vercel.app` (plus the Dolancer frontend origin) to `CORS_ORIGINS`.
 3. **Wire shape alignment**: Portal DTOs in `assignX-backend/documentation/backend-audit/backend-tickets.md` were drafted assuming no portal frontend existed (`camelCase`), whereas `AssignX Supervisor` screens expect `snake_case` `src/types/domain.ts` (or extend `rest-adapter.ts` as controllers land).
 4. **Database sharing between AssignX & Dolancer**: Ensure `Dolancer-backend` connects to the **same PostgreSQL schema** (or shares project/chat/ledger tables and Socket.IO Redis adapter) as `assignX-backend` so client projects, chat screening/moderation, and payouts remain single-source-of-truth.
-5. **Category enum & live email OTP**: Align Prisma `WorkCategory` slugs with the 9 PRD categories and enable `CHAT_SCREENING_ENABLED=true` + Resend OTP email delivery before production launch.
+5. **Category enum & live email OTP**: Align Prisma `WorkCategory` slugs with the 8 PRD categories (`writing`, `design`, `creative`, `it`, `ai`, `marketing`, `research`, `other`; no cyber security) and enable `CHAT_SCREENING_ENABLED=true` + Resend OTP email delivery before production launch.
 
-## 5. Check on 2026-12-10
+## 5. PRD-First Reversal & Backend Asks (2026-12-15)
+
+The 2026-12-10 direction ("portal follows backend vocabulary") is reversed: **the PRD (`AssignExperts-Platform-PRD-v1.pdf`) is the spec**, keeping the three PM overrides (`33/33/34` split, `INR`-only quotes, Rs 50,000 194J TDS threshold). The portal translates backend payloads at `src/api/rest-adapter.ts` and `src/lib/rest-auth.ts`.
+
+| Item | PRD requirement vs Current backend state | Backend team ask (`assignX-backend`) |
+|---|---|---|
+| **SP-01** Categories | Backend has 9 `WorkCategory` values (`website_development`, `mobile_app_development`, `ui_ux_design`, `graphic_design`, `video_editing`, `ai_automation`, `digital_marketing`, `content_writing`, `other`) and lacks `research`. | Migrate `WorkCategory`, `GET /work/categories`, and `CATEGORY_DISCIPLINE` to the 8 PRD slugs (`writing`, `design`, `creative`, `it`, `ai`, `marketing`, `research`, `other`) and load checklists/catalogue from config. Reject out-of-scope academic/cyber-security tasks. |
+| **SP-02** Statuses | Backend has 10 statuses (`draft`, `under_review`, `revision_requested`). | Standardize `ProjectStatus` on the 7 PRD statuses (`awaiting_quote`, `awaiting_payment`, `in_progress`, `in_review`, `delivered`, `completed`, `cancelled`). Keep `draft` out of staff queues and return client revisions to `in_progress` with incremented `revision_count`. |
+| **SP-03** Chat access | `be/src/modules/chat/chat-access.service.ts` lets QQD post in internal chat and after handover, and lets Support post in any client chat. | Restrict QQD to client chat while `supervisor_id` is null (never internal). Restrict Support posting in client chat to projects linked to an open escalation/complaint ticket. |
+| **SP-04** Portal endpoints | Only chat, held messages, moderation, and notifications exist; `/api/portal/*` operational endpoints & `/portal/me` return 404. | Implement the `/api/portal/*` module per `BACKEND-CONTRACT.md` (quotes, assign, offers, working link, QC, delivery, payouts, refunds, tickets, verification, training, ledger, audit, stalled feed, rate reference, staff preferences). |
+| **SP-05** Stalled monitor | No 15-minute server cron or SLA lead alert notifications. | Add 15m stalled monitor cron checking orphan queues + SLA breaches and notifying QQD lead (`quote` 45m, `assign` 30m, `disbursement` 24h) and QQD (`qc` 8h); serve `GET /api/portal/queues/stalled`. |
+| **SP-06** Cookie auth | `auth/verify-code` & `auth/refresh` return bearer/refresh tokens in JSON (portal still stores them in `sessionStorage` until cookies land) and `/auth/verify-code` skips 2FA check. | Set `HttpOnly; Secure; SameSite=Strict` auth/refresh cookies on login/2FA/refresh, require TOTP verification before issuing full staff session when 2FA is enabled, and validate `X-Requested-With` / CSRF token (`src/api/client.ts` already sends `credentials: "include"`). |
+| **SP-07** Audit & Ledger | Ledger lacks `recipient`, `gross_inr`, `tds_inr`, `reversal_of`/`chargeback`; activity feed is not an append-only audit log. | Add append-only `audit_log` (`GET /api/portal/audit`) and include full payout attribution (`actor`, `recipient`, `gross_inr`, `tds_inr`, reversal/chargeback links) in `payouts` / `transactions`. |
+| **SP-08** Live RBAC matrix | `qa-phase5-security-matrix.ts` runs against `db.ts` locally and skips live API assertions when `PORTAL_API_URL` is unset. | Provision test role accounts (`qqd`, `supervisor`, `support`) and run `PORTAL_API_URL=... npm run test:security` in CI against live endpoints. |
+| **SP-09..SP-28** Business rules | Pre-doer refunds, `pan_hash` payout gate, category change/decline (`PATCH /category`, `POST /decline`), `client_visible` unlock only at approval, 90d reserve release cron from `approved_at` + `/chargeback`, QQD offer/deliver access, `notify_in_app=true` lock on `/me/preferences`, held message `context` (5 prior messages), `high` default priority on `refund_request`/`conduct` tickets, actual captured Razorpay `gateway_fee`, rich training attachments & per-doer completion report, 2h sourcing SLA fallback unlock, complaint actions (`grant-free-revision`, `expedite`, `reissue-invoice`), credit note fields (`credit_note_number`, `credit_note_url`), Admin-only blacklist vs QQD removal, `"Pending link"` assignment status, IP allowlist / VPN (`NFR-025`). | Mirror the reference validation in `src/demo/db.ts` and the endpoint contracts in `docs/BACKEND-CONTRACT.md`. |
+
+## 6. Cross-Repo Notes from 2026-12-10 Audit
 
 Checked against `assignX-backend` `828bb41`, `Dolancer` `6d939ff`, `assign-X` `feature-backend-api-integration` `74aa19d`.
 
 **Matches:** auth request-code, verify-code, 2fa/validate, refresh, logout and me (bodies and responses); chat history, send, attachment upload and download; held queue and moderate (`{ action }`); notifications list, read and read-all; Socket.IO `/chat` handshake, rooms and all 7 events; chat labels (Coordinator to clients, Supervisor to doers, "[Discipline] Expert").
 
-**Direction since 2026-12-10:** where the PRD and `assignX-backend` disagree, the portal follows the backend. The PM's 33/33/34 split and INR-only rule stay.
+**Remaining live backend notes:**
+1. Sample notifications are seeded for accounts with none ("Milestone 2 Deliverables Ready"); suppress sample client copy for staff accounts.
+2. `/users/me/notification-preferences` is client-scoped; add staff `/portal/me/preferences` enforcing `notify_in_app: true`.
+3. `CORS_ORIGINS` must include `http://localhost:3200` and the deployed portal origin.
+4. `GET /tickets` returns requester-owned tickets only; add staff ticket listing for Support/QQD.
+5. `queue:changed` and `project:updated` Socket.IO events are not emitted yet.
 
-**Fixed in the portal:**
-- Categories are now the backend's 9 `WorkCategory` values (labels from `GET /work/categories`, expert names from `chat.constants`).
-- Project statuses are now the backend's 10 `ProjectStatus` values. `under_review` ("New request") counts as waiting for a quote; `revision_requested` ("Changes requested") counts as work underway.
-- Chat posting follows `ChatAccessService`: QQD may post in both chats, Support only in the client chat, a supervisor only on assigned projects. In live mode the portal uses the backend's own `canSend` answer.
-- A route the backend does not have yet (`404 Cannot GET ...`) shows a calm "Not connected yet" panel, with no retries and no polling, instead of an error.
-- Live projects open from `GET /projects/:id/chat` until `/portal/projects/:id` exists, so staff can work the chats (both channels) from the held queue.
-- Chat history walks back older pages (`?before=`), up to 500 messages, instead of showing only the newest 50.
-- The socket refreshes the token and reconnects after `chat:error` 401.
-
-**Backend gaps that affect the portal:**
-1. Only 6 of the portal's 77 calls exist. Everything for quotes, assignment, offers, QC, delivery, payouts, refunds, tickets for staff, doers and training is missing. `/portal/me` is missing too (the portal falls back to `/auth/me`).
-2. Security: `/auth/verify-code` gives full tokens even when the account has 2FA on, so staff can skip the authenticator code by signing in with an email code.
-3. The notifications service creates sample notifications ("Milestone 2 Deliverables Ready", "Arjun Mehta posted...") for any account with none. Staff would see them in the live portal.
-4. `/users/me/notification-preferences` reads and writes the client profile; saving it as staff would create a client profile with a referral code. The portal does not call it; staff need their own preferences endpoint.
-5. `CORS_ORIGINS` default still lacks `http://localhost:3200` and the portal's Vercel origin.
-6. Tickets are requester-only (`GET /tickets` returns the caller's own tickets, plus a seeded sample). Support needs a staff view of all tickets.
-7. Payments: see `PAYMENTS-ALIGNMENT.md` (no supervisor 33%, no doer pool cap, multi-currency).
-8. `queue:changed` and `project:updated` socket events are not sent yet, so portal queues refresh by polling only.
-
-**Dolancer (our repo) issues found:**
+**Dolancer & assign-X alignment notes:**
 1. Chat reads flat `senderId`, `senderLabel`, `senderRole`, but the backend sends a nested `sender { role, label, isOwn }`. In live mode every message shows as someone else's and without a label. Use `sender.isOwn` and `sender.label`.
 2. Tax copy says "10% over Rs 30,000" in StatCards, PayoutsPage and ClaimDrawer. The portal and backend now use Rs 50,000.
 3. About 40 `/doer/*` endpoints it calls do not exist on the backend yet (expected, `DO-*` tickets).

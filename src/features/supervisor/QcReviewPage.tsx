@@ -8,7 +8,7 @@ import { CheckCircle2, Eye, FileCheck2, Paperclip, Plus, RotateCcw, Send, Shield
 import { useAction, useProject } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
-import { CATEGORIES, QC_CHECKLISTS, SLA } from "@/lib/config";
+import { CATEGORIES, QC_CHECKLISTS, requiresQualityReport, SLA } from "@/lib/config";
 import { formatRelative } from "@/lib/datetime";
 import { cn } from "@/lib/cn";
 import { AttachmentPreviewDialog, type PreviewTarget } from "@/components/portal/AttachmentPreviewDialog";
@@ -89,7 +89,8 @@ function Review({ p }: { p: Project }) {
   const submission = p.attachments.filter((a) => a.kind === "revision");
   const deliverables = p.attachments.filter((a) => a.kind === "deliverable");
   const reports = p.attachments.filter((a) => a.kind === "quality_report");
-  const needsReport = p.category === "content_writing";
+  const needsReport = requiresQualityReport(p);
+  const showQualityPanel = needsReport || p.category === "research";
 
   const checksDone = p.category === "other" ? qc.custom_checks.length > 0 && qc.custom_checks.every((c) => c.done) : items.every((i) => qc.checks[i.id]) && qc.custom_checks.every((c) => c.done);
   const gates = [
@@ -199,8 +200,8 @@ function Review({ p }: { p: Project }) {
             {save.isPending ? <p className="mt-1 text-[11px] text-ink-3">Saving...</p> : null}
           </Panel>
 
-          {needsReport ? (
-            <Panel title="Quality report" sub="Attach the originality and AI check report." actions={<SideTag side="client" />}>
+          {showQualityPanel ? (
+            <Panel title="Quality report" sub={needsReport ? "Attach the originality and AI check report." : "Optional unless deliverables include prose."} actions={<SideTag side="client" />}>
               {reports.length ? (
                 <>
                   <FileList files={reports} onPreview={setPreview} onRemove={locked ? undefined : (a) => remove.mutate(a.id)} />
@@ -227,7 +228,11 @@ function Review({ p }: { p: Project }) {
                   </div>
                 </>
               ) : (
-                <p className="mb-3 text-sm text-ink-3">No report attached yet. An originality scan is required for writing deliverables.</p>
+                <p className="mb-3 text-sm text-ink-3">
+                  {needsReport
+                    ? "No report attached yet. An originality scan is required for written and prose deliverables."
+                    : "No report attached. Required only if the deliverable includes written prose."}
+                </p>
               )}
               {!locked ? (
                 <div className="mt-3 grid grid-cols-2 gap-2 text-xs">

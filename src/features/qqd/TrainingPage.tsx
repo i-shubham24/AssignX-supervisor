@@ -1,17 +1,18 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Plus } from "lucide-react";
 import { useAction, useTraining } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
-import { PageHeader, ProgressBar } from "@/components/portal/kit";
-import { CategoryBadge, Pill } from "@/components/portal/pills";
+import { PageHeader, Panel, ProgressBar, Segmented } from "@/components/portal/kit";
+import { QueueTable } from "@/components/portal/QueueTable";
+import { CategoryBadge, Code, Pill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
 import { Checkbox, Field, Input, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { CATEGORIES, CATEGORY_SLUGS } from "@/lib/config";
-import { formatRelative } from "@/lib/datetime";
+import { formatDate, formatRelative } from "@/lib/datetime";
 import type { CategorySlug, TrainingModule } from "@/types/domain";
 
 /**
@@ -22,6 +23,14 @@ import type { CategorySlug, TrainingModule } from "@/types/domain";
 export default function TrainingPage() {
   const { data, isLoading } = useTraining();
   const [open, setOpen] = useState(false);
+  const [view, setView] = useState<"modules" | "by_doer">("modules");
+  const doerRows = useMemo(
+    () =>
+      (data ?? []).flatMap((m) =>
+        (m.completion_by_doer ?? []).map((r) => ({ ...r, module_id: m.id, module_title: m.title })),
+      ),
+    [data],
+  );
   return (
     <>
       <PageHeader
@@ -29,7 +38,35 @@ export default function TrainingPage() {
         sub="Optional for everyone. You can require it for one project only."
         actions={<Button variant="primary" onClick={() => setOpen(true)}><Plus /> New module</Button>}
       />
-      {isLoading ? (
+      <Segmented
+        className="mb-4"
+        aria-label="Training view"
+        value={view}
+        onChange={setView}
+        options={[
+          { value: "modules", label: "Modules", count: data?.length },
+          { value: "by_doer", label: "Per-doer completions", count: doerRows.length },
+        ]}
+      />
+      {view === "by_doer" ? (
+        <Panel padded={false}>
+          <QueueTable
+            caption="Training completions per doer"
+            rows={doerRows}
+            loading={isLoading}
+            rowKey={(r) => `${r.module_id}-${r.doer_id}`}
+            href={(r) => `/doers/${r.doer_id}`}
+            empty={{ title: "No completions recorded yet" }}
+            columns={[
+              { key: "d", header: "Doer", cell: (r) => <div><Code className="text-ink">{r.doer_code}</Code><div className="text-[13px] font-semibold">{r.doer_name}</div></div>, sort: (r) => r.doer_code },
+              { key: "m", header: "Module", cell: (r) => <Link to={`/training/${r.module_id}`} className="text-[13px] font-semibold hover:text-primary-ink hover:underline">{r.module_title}</Link> },
+              { key: "c", header: "Category", width: "140px", cell: (r) => <CategoryBadge category={r.category} short /> },
+              { key: "s", header: "Assessment", width: "110px", cell: (r) => (r.score_pct != null ? <b className="tabular">{r.score_pct}%</b> : <span className="text-ink-3">N/A</span>) },
+              { key: "dt", header: "Completed", width: "130px", cell: (r) => <span className="text-xs text-ink-muted">{formatDate(r.completed_at)}</span> },
+            ]}
+          />
+        </Panel>
+      ) : isLoading ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-44 rounded-2xl" />)}</div>
       ) : (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">{(data ?? []).map((m) => <ModuleCard key={m.id} m={m} />)}</div>

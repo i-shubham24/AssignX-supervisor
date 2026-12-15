@@ -1,19 +1,41 @@
-import { useState } from "react";
-import { useParams } from "react-router-dom";
-import { Paperclip, Plus, Trash2, Upload } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { Link, useParams } from "react-router-dom";
+import { ExternalLink, Paperclip, PlayCircle, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { useAction, useTrainingModule } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { ErrorState, PageHeader, Panel, ProgressBar } from "@/components/portal/kit";
-import { Pill } from "@/components/portal/pills";
+import { CategoryBadge, Code, Pill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { CATEGORIES, CATEGORY_SLUGS } from "@/lib/config";
+import { rememberSessionFile } from "@/lib/attachment-files";
 import { checkUpload, cleanText, DELIVERABLE_POLICY } from "@/lib/input-safety";
-import { formatRelative } from "@/lib/datetime";
+import { formatDate, formatRelative } from "@/lib/datetime";
 import type { CategorySlug, TrainingModule, TrainingQuestion } from "@/types/domain";
+
+const SAFE_VIDEO_HOSTS = new Set(["youtube.com", "www.youtube.com", "youtu.be", "vimeo.com", "player.vimeo.com", "loom.com", "www.loom.com"]);
+
+function safeVideoHref(raw: string): string | null {
+  try {
+    const u = new URL(raw.trim());
+    return u.protocol === "https:" && SAFE_VIDEO_HOSTS.has(u.hostname.toLowerCase()) ? u.toString() : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Safe markdown-lite renderer supporting ## headings, - bullet lists and **bold** spans without HTML injection. */
+function renderInlineBold(text: string): ReactNode[] {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, idx) =>
+    part.startsWith("**") && part.endsWith("**") && part.length > 4
+      ? <strong key={idx} className="font-semibold text-ink">{part.slice(2, -2)}</strong>
+      : part,
+  );
+}
 
 /** Edit a training module: text, a video link, files and a short quiz (PRD 11.1). */
 export default function TrainingEditorPage() {
@@ -105,7 +127,11 @@ function Editor({ m }: { m: TrainingModule }) {
                   const problem = await checkUpload(f, DELIVERABLE_POLICY);
                   if (problem) toast.error(problem);
                   else if (files.length >= 10) toast.error("Up to 10 files.");
-                  else setFiles((x) => [...x, cleanText(f.name, 200)]);
+                  else {
+                    const cleanName = cleanText(f.name, 200);
+                    rememberSessionFile(cleanName, f);
+                    setFiles((x) => (x.includes(cleanName) ? x : [...x, cleanName]));
+                  }
                 }}
               />
             </label>
@@ -177,12 +203,54 @@ function Editor({ m }: { m: TrainingModule }) {
               <p className="mt-3 text-xs text-ink-3">Shows by category once doers complete it.</p>
             )}
           </Panel>
+          {m.completion_by_doer?.length ? (
+            <Panel title="Completions by doer">
+              <ul className="divide-y divide-line-subtle text-xs">
+                {m.completion_by_doer.map((entry) => (
+                  <li key={entry.doer_id} className="flex items-center justify-between gap-2 py-2">
+                    <div className="min-w-0">
+                      <Link to={`/doers/${entry.doer_id}`} className="font-semibold hover:text-primary-ink hover:underline">
+                        <Code className="mr-1.5 text-[11px]">{entry.doer_code}</Code>
+                        {entry.doer_name}
+                      </Link>
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-3">
+                        <CategoryBadge category={entry.category} short />
+                        <span>{formatDate(entry.completed_at)}</span>
+                      </div>
+                    </div>
+                    {entry.score_pct != null ? <b className="tabular text-ink-2">{entry.score_pct}%</b> : null}
+                  </li>
+                ))}
+              </ul>
+            </Panel>
+          ) : null}
+          {video && safeVideoHref(video) ? (
+            <Panel title="Video material">
+              <a href={safeVideoHref(video)!} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5 text-[13px] font-semibold text-primary-ink hover:underline">
+                <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                Open training video
+                <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              </a>
+            </Panel>
+          ) : null}
           {body ? (
             <Panel title="Preview">
-              <div className="space-y-2 text-[13px] leading-relaxed text-ink-2">
-                {body.split(/\n\s*\n/).map((para, i) => (
-                  <p key={i} className="prose-plain">{para}</p>
-                ))}
+              <div className="space-y-2.5 text-[13px] leading-relaxed text-ink-2">
+                {body.split(/\n\s*\n/).map((block, i) => {
+                  const trimmed = block.trim();
+                  if (trimmed.startsWith("## ")) {
+                    return <h4 key={i} className="text-sm font-bold text-ink">{trimmed.slice(3)}</h4>;
+                  }
+                  const lines = trimmed.split("\n").map((l) => l.trim());
+                  if (lines.every((l) => l.startsWith("- "))) {
+                    return (
+                      <ul key={i} className="list-disc space-y-1 pl-4">
+                        {lines.map((l, k) => <li key={k}>{renderInlineBold(l.slice(2))}</li>)}
+                      </ul>
+                    );
+                  }
+                  return <p key={i} className="prose-plain">{renderInlineBold(trimmed)}</p>;
+                })}
               </div>
             </Panel>
           ) : null}

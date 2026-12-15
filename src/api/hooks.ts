@@ -24,6 +24,7 @@ export const keys = {
   training: ["portal", "training"] as const,
   rateBands: ["portal", "rate-bands"] as const,
   ledger: ["portal", "ledger"] as const,
+  audit: ["portal", "audit"] as const,
   activity: ["portal", "activity"] as const,
   notifications: (segment: Segment) => ["portal", "notifications", segment] as const,
   disbursements: ["portal", "disbursements"] as const,
@@ -78,6 +79,7 @@ export const useApplications = (o: { enabled?: boolean } = {}) =>
 export const useWorkspaceLogins = () => useQuery({ queryKey: ["portal", "workspace-logins"], queryFn: api.fetchWorkspaceLogins });
 export const useRateBands = () => useQuery({ queryKey: keys.rateBands, queryFn: api.fetchRateBands, staleTime: 10 * 60_000 });
 export const useLedger = () => useQuery({ queryKey: keys.ledger, queryFn: api.fetchLedger });
+export const useAuditLog = () => useQuery({ queryKey: keys.audit, queryFn: api.fetchAuditLog });
 export const useActivity = () => useQuery({ queryKey: keys.activity, queryFn: api.fetchActivity, ...LIVE });
 export const useNotifications = (segment: Segment) =>
   useQuery({ queryKey: keys.notifications(segment), queryFn: () => api.fetchNotifications(segment), ...LIVE });

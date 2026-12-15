@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Check, Eye, EyeOff, Lock, Paperclip, SendHorizontal, ShieldAlert, Trash2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Check, Eye, EyeOff, Lock, Paperclip, SendHorizontal, ShieldAlert, Trash2, WifiOff } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Channel, Message, Project } from "@/types/domain";
-import { EMPTY, useAction, useMessages } from "@/api/hooks";
+import { EMPTY, useAction, useMessages, useTickets } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
-import { CATEGORIES, CLIENT_LABEL, MESSAGE_MAX, SLA } from "@/lib/config";
+import { CATEGORIES, chatPostBlockReason, CLIENT_LABEL, MESSAGE_MAX, SLA } from "@/lib/config";
 import { formatDateTime, formatTime } from "@/lib/datetime";
 import { rememberSessionFile } from "@/lib/attachment-files";
 import { AttachmentPreviewDialog, type PreviewTarget } from "@/components/portal/AttachmentPreviewDialog";
@@ -18,6 +18,19 @@ import { CHAT_POLICY, checkUpload, cleanText, createRateLimiter } from "@/lib/in
 import { useThreadRealtime } from "@/lib/realtime";
 
 const HELD_REASON = { contact_details: "Contact details", identity_reveal: "Identity reveal" } as const;
+const PAGE_SIZE = 50;
+const VIRTUALIZE_THRESHOLD = 200;
+const VIRTUAL_ROW_PX = 88;
+const VIRTUAL_OVERSCAN = 18;
+
+interface QueuedMessage {
+  id: string;
+  body: string;
+  files: File[];
+  queuedAt: string;
+}
+
+type FlatRow = { type: "day"; id: string; label: string } | { type: "msg"; id: string; m: Message };
 
 /** PRD 13.6: 20 messages per minute per user. The server enforces the real limit. */
 const sendLimiter = createRateLimiter(20, 60_000);
@@ -30,37 +43,59 @@ const sendLimiter = createRateLimiter(20, 60_000);
 export function ChatThread({ project, channel, className }: { project: Project; channel: Channel; className?: string }) {
   const me = useMe();
   const { data, isLoading, error, refetch } = useMessages(project.id, channel);
+  const tickets = useTickets({ enabled: me.segment === "support" });
   useThreadRealtime(project.id);
+  const threadKey = `${project.id}:${channel}`;
   const listRef = useRef<HTMLDivElement>(null);
+  const loadingOlderRef = useRef(false);
+  const flushingRef = useRef(false);
   const [draft, setDraft] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
+  const [pageState, setPageState] = useState({ key: threadKey, limit: PAGE_SIZE });
+  const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
+  const [offlineQueue, setOfflineQueue] = useState<QueuedMessage[]>([]);
+  const [vRange, setVRange] = useState({ start: 0, end: 80 });
+  const visibleLimit = pageState.key === threadKey ? pageState.limit : PAGE_SIZE;
+
   const readOnly = project.status === "completed" || project.status === "cancelled";
-  // Same rules as the backend (ChatAccessService): QQD posts in both chats, Support only in
-  // the client chat, a supervisor only on projects assigned to them. When the backend told us
-  // what this person may post (live chat-only projects), that answer wins.
-  const serverCanSend = project.chat_can_send?.[channel];
-  const blockedReason =
-    serverCanSend !== undefined
-      ? serverCanSend
-        ? null
-        : "You can read this chat but not post."
-      : channel === "internal" && me.segment === "support"
-        ? "Support can read this chat but not post."
-        : me.segment === "supervisor" && project.supervisor_id !== me.id
-          ? "Only the assigned supervisor can post."
-          : null;
+  // PRD 13.1 & 4.3 posting rules; external server flags may only tighten, never loosen.
+  const blockedReason = chatPostBlockReason(project, channel, me, tickets.data ?? EMPTY);
+
+  const enqueueOffline = useCallback((body: string, pendingFiles: File[]) => {
+    setOfflineQueue((q) => [
+      ...q,
+      { id: `off-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, body, files: pendingFiles, queuedAt: new Date().toISOString() },
+    ]);
+    setDraft("");
+    setFiles([]);
+    toast.info("Offline. Message queued and will send in order on reconnect.");
+  }, []);
 
   const send = useAction(
-    (body: string) => {
+    async (body: string) => {
       const wait = sendLimiter.take();
       if (wait) throw new Error(`PORTAL: You are sending too fast. Wait ${Math.ceil(wait / 1000)} seconds.`);
       for (const f of files) rememberSessionFile(cleanText(f.name, 200), f);
-      return api.sendMessage(project.id, channel, body, me.id, files);
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        enqueueOffline(body, files);
+        return { queuedOffline: true as const };
+      }
+      try {
+        await api.sendMessage(project.id, channel, body, me.id, files);
+        return { queuedOffline: false as const };
+      } catch (err) {
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          enqueueOffline(body, files);
+          return { queuedOffline: true as const };
+        }
+        throw err;
+      }
     },
     {
       fallback: "Your message was not sent. It is still saved here.",
-      onSuccess: () => {
+      onSuccess: (res) => {
+        if (res && typeof res === "object" && "queuedOffline" in res && res.queuedOffline) return;
         setDraft("");
         setFiles([]);
       },
@@ -71,14 +106,75 @@ export function ChatThread({ project, channel, className }: { project: Project; 
     success: (_r, v) => (v.decision === "approve" ? "Approved and delivered." : "Removed. The recipient never saw it."),
   });
 
-  const messages = data ?? EMPTY;
-  const lastId = messages[messages.length - 1]?.id;
+  const flushOfflineQueue = useCallback(async () => {
+    if (flushingRef.current || offlineQueue.length === 0) return;
+    if (typeof navigator !== "undefined" && !navigator.onLine) return;
+    flushingRef.current = true;
+    try {
+      const copy = [...offlineQueue];
+      for (const item of copy) {
+        await api.sendMessage(project.id, channel, item.body, me.id, item.files);
+        setOfflineQueue((prev) => prev.filter((x) => x.id !== item.id));
+      }
+      void refetch();
+      toast.success(`Sent ${copy.length} queued message${copy.length === 1 ? "" : "s"}.`);
+    } catch {
+      // Remaining messages stay queued for the next reconnect.
+    } finally {
+      flushingRef.current = false;
+    }
+  }, [channel, me.id, offlineQueue, project.id, refetch]);
+
   useEffect(() => {
+    const onOnline = () => {
+      setOnline(true);
+      void flushOfflineQueue();
+    };
+    const onOffline = () => setOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, [flushOfflineQueue]);
+
+  const allMessages = data ?? EMPTY;
+  const startOffset = Math.max(0, allMessages.length - visibleLimit);
+  const messages = useMemo(() => allMessages.slice(startOffset), [allMessages, startOffset]);
+  const hasEarlier = startOffset > 0;
+  const virtualized = messages.length > VIRTUALIZE_THRESHOLD;
+  const lastId = messages[messages.length - 1]?.id;
+
+  useEffect(() => {
+    if (loadingOlderRef.current) {
+      loadingOlderRef.current = false;
+      return;
+    }
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
-  }, [lastId]);
+  }, [lastId, threadKey]);
 
   const grouped = useMemo(() => groupByDay(messages), [messages]);
+  const flatRows = useMemo<FlatRow[]>(() => {
+    if (!virtualized) return [];
+    const rows: FlatRow[] = [];
+    for (const [day, items] of grouped) {
+      rows.push({ type: "day", id: `day-${day}`, label: day });
+      for (const m of items) rows.push({ type: "msg", id: m.id, m });
+    }
+    return rows;
+  }, [grouped, virtualized]);
+
+  const handleScroll = useCallback(() => {
+    if (!virtualized || !listRef.current) return;
+    const { scrollTop, clientHeight } = listRef.current;
+    const start = Math.max(0, Math.floor(scrollTop / VIRTUAL_ROW_PX) - VIRTUAL_OVERSCAN);
+    const visibleRows = Math.max(12, Math.ceil(clientHeight / VIRTUAL_ROW_PX) + VIRTUAL_OVERSCAN * 2);
+    const end = Math.min(flatRows.length, start + visibleRows);
+    setVRange((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
+  }, [flatRows.length, virtualized]);
+
   const isClient = channel === "client";
 
   return (
@@ -96,35 +192,93 @@ export function ChatThread({ project, channel, className }: { project: Project; 
         )}
       </div>
 
-      <div ref={listRef} className="min-h-0 flex-1 overflow-y-auto bg-surface-2/60 px-4 py-3" aria-live="polite" aria-relevant="additions">
+      <div ref={listRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto bg-surface-2/60 px-4 py-3" aria-live="polite" aria-relevant="additions">
         {error ? (
           <ErrorState error={error} onRetry={() => void refetch()} />
         ) : isLoading ? (
           <SkeletonRows rows={4} />
-        ) : messages.length === 0 ? (
+        ) : messages.length === 0 && offlineQueue.length === 0 ? (
           <EmptyState title="No messages yet" body={isClient ? undefined : "Opens once a doer accepts."} />
         ) : (
-          grouped.map(([day, items]) => (
-            <div key={day}>
-              <div className="my-3 flex items-center gap-3 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-3">
-                <span className="h-px flex-1 bg-line-card" />
-                {day}
-                <span className="h-px flex-1 bg-line-card" />
+          <>
+            {hasEarlier ? (
+              <div className="mb-3 flex justify-center">
+                <Button
+                  size="xs"
+                  variant="outline"
+                  onClick={() => {
+                    loadingOlderRef.current = true;
+                    setPageState({ key: threadKey, limit: visibleLimit + PAGE_SIZE });
+                  }}
+                >
+                  Load earlier messages ({Math.min(PAGE_SIZE, startOffset)} of {startOffset} older)
+                </Button>
               </div>
-              <ul className="space-y-2.5">
-                {items.map((m) => (
-                  <MessageRow
-                    key={m.id}
-                    m={m}
-                    mine={m.sender_id === me.id}
-                    onModerate={(decision) => moderate.mutate({ id: m.id, decision })}
-                    onPreview={setPreview}
-                    busy={moderate.isPending && moderate.variables?.id === m.id}
-                  />
+            ) : null}
+            {virtualized ? (
+              <div>
+                {vRange.start > 0 ? <div style={{ height: vRange.start * VIRTUAL_ROW_PX }} aria-hidden="true" /> : null}
+                <ul className="space-y-2.5">
+                  {flatRows.slice(vRange.start, vRange.end).map((row) =>
+                    row.type === "day" ? (
+                      <li key={row.id} className="my-3 flex items-center gap-3 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-3">
+                        <span className="h-px flex-1 bg-line-card" />
+                        {row.label}
+                        <span className="h-px flex-1 bg-line-card" />
+                      </li>
+                    ) : (
+                      <MessageRow
+                        key={row.id}
+                        m={row.m}
+                        mine={row.m.sender_id === me.id}
+                        onModerate={(decision) => moderate.mutate({ id: row.m.id, decision })}
+                        onPreview={setPreview}
+                        busy={moderate.isPending && moderate.variables?.id === row.m.id}
+                      />
+                    ),
+                  )}
+                </ul>
+                {vRange.end < flatRows.length ? <div style={{ height: (flatRows.length - vRange.end) * VIRTUAL_ROW_PX }} aria-hidden="true" /> : null}
+              </div>
+            ) : (
+              grouped.map(([day, items]) => (
+                <div key={day}>
+                  <div className="my-3 flex items-center gap-3 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-3">
+                    <span className="h-px flex-1 bg-line-card" />
+                    {day}
+                    <span className="h-px flex-1 bg-line-card" />
+                  </div>
+                  <ul className="space-y-2.5">
+                    {items.map((m) => (
+                      <MessageRow
+                        key={m.id}
+                        m={m}
+                        mine={m.sender_id === me.id}
+                        onModerate={(decision) => moderate.mutate({ id: m.id, decision })}
+                        onPreview={setPreview}
+                        busy={moderate.isPending && moderate.variables?.id === m.id}
+                      />
+                    ))}
+                  </ul>
+                </div>
+              ))
+            )}
+            {offlineQueue.length > 0 ? (
+              <ul className="mt-3 space-y-2">
+                {offlineQueue.map((q) => (
+                  <li key={q.id} className="flex justify-end">
+                    <div className="max-w-[82%] rounded-2xl rounded-br-md border border-dashed border-warning-dot bg-warning-bg/70 px-3.5 py-2 text-[13px] text-ink">
+                      <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-warning-ink">
+                        <WifiOff className="h-3 w-3" aria-hidden="true" />
+                        <span>Queued offline · sends automatically in order</span>
+                      </div>
+                      <p className="prose-plain">{q.body}</p>
+                    </div>
+                  </li>
                 ))}
               </ul>
-            </div>
-          ))
+            ) : null}
+          </>
         )}
       </div>
 
@@ -195,7 +349,18 @@ export function ChatThread({ project, channel, className }: { project: Project; 
               </Button>
             </div>
           </div>
-          <p className="mt-1.5 px-1 text-[11px] text-ink-3">Enter to send. Shift+Enter for a new line.</p>
+          <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-ink-3">
+            <span>Enter to send. Shift+Enter for a new line.</span>
+            {!online ? (
+              <span className="inline-flex items-center gap-1 font-semibold text-warning-ink">
+                <WifiOff className="h-3 w-3" aria-hidden="true" /> Offline queue active
+              </span>
+            ) : offlineQueue.length > 0 ? (
+              <button type="button" onClick={() => void flushOfflineQueue()} className="font-semibold text-primary-ink hover:underline">
+                Retry {offlineQueue.length} queued
+              </button>
+            ) : null}
+          </div>
         </form>
       )}
       <AttachmentPreviewDialog item={preview} open={Boolean(preview)} onOpenChange={(o) => !o && setPreview(null)} />

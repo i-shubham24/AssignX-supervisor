@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { AlarmClock } from "lucide-react";
-import { useOperators, useProjects } from "@/api/hooks";
+import { EMPTY, useDisbursements, useOperators, useProjects } from "@/api/hooks";
 import { PageHeader, Panel } from "@/components/portal/kit";
 import { useNow } from "@/lib/use-now";
 import { QueueTable } from "@/components/portal/QueueTable";
@@ -16,15 +16,25 @@ import { formatSpan } from "@/lib/datetime";
  */
 export default function StalledPage() {
   const { data, isLoading, error, refetch } = useProjects();
+  const disbursements = useDisbursements().data ?? EMPTY;
   const operators = useOperators().data ?? [];
   const now = useNow(30_000);
+  const unpaidIds = useMemo(
+    () =>
+      new Set(
+        disbursements
+          .filter((d) => d.lines.some((l) => l.status !== "paid" && l.status !== "withheld") || (d.supervisor_line && d.supervisor_line.status !== "paid"))
+          .map((d) => d.project.id),
+      ),
+    [disbursements],
+  );
   const rows = useMemo(
     () =>
       (data ?? [])
-        .map((p) => ({ p, s: stalledReason(p, now) }))
+        .map((p) => ({ p, s: stalledReason(p, now, { hasUnpaidDisbursement: unpaidIds.has(p.id) }) }))
         .filter((x): x is { p: typeof x.p; s: NonNullable<typeof x.s> } => x.s !== null)
         .sort((a, b) => b.s.lateBy - a.s.lateBy),
-    [data, now],
+    [data, now, unpaidIds],
   );
 
   return (

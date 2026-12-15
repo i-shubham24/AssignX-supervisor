@@ -135,8 +135,9 @@ export default function SignInPage() {
         setStep("mfa");
         return;
       }
-      if (!data.accessToken) throw new Error("Sign-in did not return a session token.");
-      setRestTokens(data.accessToken, data.refreshToken);
+      if (data.accessToken) {
+        setRestTokens(data.accessToken, data.refreshToken);
+      }
       await refreshSession();
       navigate("/", { replace: true });
     } catch (err) {
@@ -181,8 +182,10 @@ export default function SignInPage() {
         refreshToken?: string;
         user?: RestUserPayload;
       };
-      if (!res.ok || !data.accessToken) throw new Error(data.message || "That authenticator code did not match.");
-      setRestTokens(data.accessToken, data.refreshToken);
+      if (!res.ok) throw new Error(data.message || "That authenticator code did not match.");
+      if (data.accessToken) {
+        setRestTokens(data.accessToken, data.refreshToken);
+      }
       await refreshSession();
       navigate("/", { replace: true });
     } catch (err) {

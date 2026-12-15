@@ -4,29 +4,49 @@ import type { CategorySlug, Operator, Segment } from "@/types/domain";
 const REST_ACCESS_KEY = "assignx.portal.rest.access";
 const REST_REFRESH_KEY = "assignx.portal.rest.refresh";
 
-/** Backend `WorkCategory` values pass straight through; older names from earlier data still land somewhere sensible. */
+/** Translates backend `WorkCategory` values (upper/snake) and legacy slugs into the 8 PRD categories. */
 const CATEGORY_MAP: Record<string, CategorySlug> = {
-  writing: "content_writing",
-  "writing-content": "content_writing",
-  writing_content: "content_writing",
-  academic_technical_writing: "content_writing",
-  research: "content_writing",
-  data_analysis_research: "content_writing",
-  design: "ui_ux_design",
-  ui_ux: "ui_ux_design",
-  creative: "video_editing",
-  "creative-media": "video_editing",
-  it: "website_development",
-  "it-software": "website_development",
-  custom_software: "website_development",
-  security: "website_development",
-  cyber_security: "website_development",
-  ai: "ai_automation",
-  "ai-automation": "ai_automation",
-  marketing: "digital_marketing",
-  seo_digital_marketing: "digital_marketing",
+  writing: "writing",
+  "writing-content": "writing",
+  writing_content: "writing",
+  content_writing: "writing",
+  design: "design",
+  ui_ux: "design",
+  ui_ux_design: "design",
+  graphic_design: "design",
+  creative: "creative",
+  "creative-media": "creative",
+  video_editing: "creative",
+  it: "it",
+  "it-software": "it",
+  custom_software: "it",
+  website_development: "it",
+  mobile_app_development: "it",
+  ai: "ai",
+  "ai-automation": "ai",
+  ai_automation: "ai",
+  marketing: "marketing",
+  digital_marketing: "marketing",
+  seo_digital_marketing: "marketing",
+  research: "research",
+  "research-business": "research",
+  data_analysis_research: "research",
   "something-else": "other",
+  other: "other",
 };
+
+/** Slugs representing academic or cyber-security work that must be declined per PRD 3.2 / BR-038. */
+export const OUT_OF_SCOPE_CATEGORY_SLUGS = new Set([
+  "academic_technical_writing",
+  "security",
+  "cyber-security",
+  "cyber_security",
+]);
+
+export function isOutOfScopeCategory(raw: unknown): boolean {
+  if (typeof raw !== "string") return false;
+  return OUT_OF_SCOPE_CATEGORY_SLUGS.has(raw.trim().toLowerCase());
+}
 
 export function normalizeCategorySlug(raw: unknown): CategorySlug {
   if (typeof raw !== "string") return "other";

@@ -9,7 +9,7 @@ import {
   getRestRefreshToken,
   operatorFromRestUser,
 } from "@/lib/rest-auth";
-import { refreshRestSession, resolvePortalUrl } from "@/api/client";
+import { buildPortalHeaders, refreshRestSession, resolvePortalUrl } from "@/api/client";
 import { disconnectPortalSocket } from "@/lib/realtime";
 import { useQueryClient } from "@tanstack/react-query";
 import { SessionContext } from "./session";
@@ -55,10 +55,6 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (env.demoMode || env.configError) return;
     try {
       const token = getRestAccessToken();
-      if (!token && !getRestRefreshToken()) {
-        setLiveState({ operator: null, segment: null, loading: false });
-        return;
-      }
       let res = await fetchRestMe(token);
       if (res.status === 401 && (await refreshRestSession())) {
         res = await fetchRestMe(getRestAccessToken());
@@ -128,14 +124,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const refreshToken = getRestRefreshToken();
     clearRestTokens();
     setLiveState({ operator: null, segment: null, loading: false });
-    if (refreshToken) {
-      void fetch(resolvePortalUrl("/api/auth/logout"), {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ refreshToken }),
-      }).catch(() => undefined);
-    }
+    void fetch(resolvePortalUrl("/api/auth/logout"), {
+      method: "POST",
+      headers: buildPortalHeaders(undefined, false, "POST"),
+      credentials: "include",
+      body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+    }).catch(() => undefined);
   }, [queryClient]);
 
   const value = useMemo(
