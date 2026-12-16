@@ -2,7 +2,7 @@ import { useState } from "react";
 import { AlertTriangle, HandCoins, RotateCw, ShieldCheck } from "lucide-react";
 import { useAction, useDisbursements, usePayoutAttention, useProjects } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/session";
+import { useMe, useSession } from "@/providers/session";
 import { EmptyState, ErrorState, Money, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
 import { CategoryBadge, Code, Pill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
@@ -298,7 +298,28 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
 
 function LineRow({ l }: { l: DisbursementLine }) {
   const me = useMe();
-  const exec = useAction(() => api.executePayout(l.project_doer_id, me.id), { success: `Paid ${l.doer_code} ${formatInr(l.net_inr)}.` });
+  const { verifyStepUp } = useSession();
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [stepUpErr, setStepUpErr] = useState<string | null>(null);
+  const exec = useAction(
+    async () => {
+      const ok = await verifyStepUp(code);
+      if (!ok) {
+        setStepUpErr("Invalid authenticator code. Try again.");
+        throw new Error("PORTAL: Invalid authenticator code.");
+      }
+      return api.executePayout(l.payout_id ?? l.project_doer_id, me.id);
+    },
+    {
+      success: `Paid ${l.doer_code} ${formatInr(l.net_inr)}.`,
+      onSuccess: () => {
+        setStepUpOpen(false);
+        setCode("");
+        setStepUpErr(null);
+      },
+    },
+  );
   const crossed = l.fy_paid_before_inr <= TDS_THRESHOLD_INR && l.fy_paid_before_inr + l.gross_inr > TDS_THRESHOLD_INR;
   return (
     <tr>
@@ -326,9 +347,44 @@ function LineRow({ l }: { l: DisbursementLine }) {
       </td>
       <td className="px-5 py-3 text-right">
         {l.status === "queued" || l.status === "failed" ? (
-          <Button size="sm" variant={l.status === "failed" ? "outline" : "primary"} loading={exec.isPending} onClick={() => exec.mutate(undefined)}>
-            {l.status === "failed" ? <><RotateCw /> Retry</> : <><ShieldCheck /> Pay</>}
-          </Button>
+          <>
+            <Button size="sm" variant={l.status === "failed" ? "outline" : "primary"} onClick={() => setStepUpOpen(true)}>
+              {l.status === "failed" ? <><RotateCw /> Retry</> : <><ShieldCheck /> Pay</>}
+            </Button>
+            <Dialog open={stepUpOpen} onOpenChange={setStepUpOpen}>
+              <DialogContent
+                title="Confirm payout with authenticator"
+                description={`Enter your 6-digit authenticator code to pay ${l.doer_code} ${formatInr(l.net_inr)}.`}
+                footer={
+                  <>
+                    <Button variant="ghost" onClick={() => setStepUpOpen(false)}>Cancel</Button>
+                    <Button variant="primary" loading={exec.isPending} disabled={code.replace(/\s+/g, "").length !== 6} onClick={() => exec.mutate(undefined)}>
+                      Confirm &amp; pay
+                    </Button>
+                  </>
+                }
+              >
+                <Field label="6-digit authenticator code" error={stepUpErr} required>
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={code}
+                      onChange={(e) => {
+                        setStepUpErr(null);
+                        setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                      }}
+                      placeholder="123456"
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      autoFocus
+                    />
+                  )}
+                </Field>
+              </DialogContent>
+            </Dialog>
+          </>
         ) : null}
       </td>
     </tr>
@@ -337,9 +393,28 @@ function LineRow({ l }: { l: DisbursementLine }) {
 
 function SupervisorRow({ projectId, line }: { projectId: string; line: SupervisorDisbursementLine }) {
   const me = useMe();
-  const exec = useAction(() => api.paySupervisor(projectId, me.id), {
-    success: `Paid supervisor ${line.name ?? "Supervisor"} ${formatInr(line.net_inr)}.`,
-  });
+  const { verifyStepUp } = useSession();
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [stepUpErr, setStepUpErr] = useState<string | null>(null);
+  const exec = useAction(
+    async () => {
+      const ok = await verifyStepUp(code);
+      if (!ok) {
+        setStepUpErr("Invalid authenticator code. Try again.");
+        throw new Error("PORTAL: Invalid authenticator code.");
+      }
+      return api.paySupervisor(projectId, me.id);
+    },
+    {
+      success: `Paid supervisor ${line.name ?? "Supervisor"} ${formatInr(line.net_inr)}.`,
+      onSuccess: () => {
+        setStepUpOpen(false);
+        setCode("");
+        setStepUpErr(null);
+      },
+    },
+  );
   const crossed = line.fy_paid_before_inr <= TDS_THRESHOLD_INR && line.fy_paid_before_inr + line.gross_inr > TDS_THRESHOLD_INR;
   return (
     <tr className="bg-surface-2/40">
@@ -369,9 +444,44 @@ function SupervisorRow({ projectId, line }: { projectId: string; line: Superviso
       </td>
       <td className="px-5 py-3 text-right">
         {line.status === "queued" || line.status === "failed" ? (
-          <Button size="sm" variant={line.status === "failed" ? "outline" : "primary"} loading={exec.isPending} onClick={() => exec.mutate(undefined)}>
-            {line.status === "failed" ? <><RotateCw /> Retry</> : <><ShieldCheck /> Pay</>}
-          </Button>
+          <>
+            <Button size="sm" variant={line.status === "failed" ? "outline" : "primary"} onClick={() => setStepUpOpen(true)}>
+              {line.status === "failed" ? <><RotateCw /> Retry</> : <><ShieldCheck /> Pay</>}
+            </Button>
+            <Dialog open={stepUpOpen} onOpenChange={setStepUpOpen}>
+              <DialogContent
+                title="Confirm payout with authenticator"
+                description={`Enter your 6-digit authenticator code to pay ${line.name ?? "Supervisor"} ${formatInr(line.net_inr)}.`}
+                footer={
+                  <>
+                    <Button variant="ghost" onClick={() => setStepUpOpen(false)}>Cancel</Button>
+                    <Button variant="primary" loading={exec.isPending} disabled={code.replace(/\s+/g, "").length !== 6} onClick={() => exec.mutate(undefined)}>
+                      Confirm &amp; pay
+                    </Button>
+                  </>
+                }
+              >
+                <Field label="6-digit authenticator code" error={stepUpErr} required>
+                  {({ id, describedBy, invalid }) => (
+                    <Input
+                      id={id}
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={code}
+                      onChange={(e) => {
+                        setStepUpErr(null);
+                        setCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                      }}
+                      placeholder="123456"
+                      aria-describedby={describedBy}
+                      aria-invalid={invalid}
+                      autoFocus
+                    />
+                  )}
+                </Field>
+              </DialogContent>
+            </Dialog>
+          </>
         ) : null}
       </td>
     </tr>

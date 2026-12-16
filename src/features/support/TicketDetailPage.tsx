@@ -13,6 +13,7 @@ import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { TICKET_CATEGORY, TICKET_PRIORITY, TICKET_STATUS } from "@/lib/config";
 import { formatDateTime, formatRelative } from "@/lib/datetime";
 import { parseMajorToMinor } from "@/lib/money";
+import { computeRefundBreakdown } from "@/lib/margin";
 import { cn } from "@/lib/cn";
 import type { Ticket, TicketPriority, TicketStatus } from "@/types/domain";
 
@@ -201,20 +202,59 @@ function Detail({ t }: { t: Ticket }) {
           <Field label="Resolution" required>{({ id }) => <Textarea id={id} value={resolution} onChange={(e) => setResolution(e.target.value)} rows={4} autoFocus />}</Field>
         </DialogContent>
       </Dialog>
-      {project || t.project_code ? <RefundDialog t={t} open={refundOpen} onOpenChange={setRefundOpen} currency={project?.quote_currency ?? "INR"} paid={project?.quote_amount ?? null} /> : null}
+      {project || t.project_code ? (
+        <RefundDialog
+          t={t}
+          open={refundOpen}
+          onOpenChange={setRefundOpen}
+          currency={project?.quote_currency ?? "INR"}
+          paid={project?.quote_amount ?? null}
+          creditsAppliedInr={project?.credits_applied_inr ?? 0}
+          gatewayFeeInr={project?.gateway_fee_inr ?? 0}
+          preDoer={project ? !project.doers.some((pd) => pd.status === "accepted" || pd.status === "completed") : true}
+        />
+      ) : null}
     </>
   );
 }
 
-function RefundDialog({ t, open, onOpenChange, currency, paid }: { t: Ticket; open: boolean; onOpenChange: (v: boolean) => void; currency: NonNullable<Ticket["refund_recommendation"]>["currency"]; paid: number | null }) {
+function RefundDialog({
+  t,
+  open,
+  onOpenChange,
+  currency,
+  paid,
+  creditsAppliedInr = 0,
+  gatewayFeeInr = 0,
+  preDoer = true,
+}: {
+  t: Ticket;
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  currency: NonNullable<Ticket["refund_recommendation"]>["currency"];
+  paid: number | null;
+  creditsAppliedInr?: number;
+  gatewayFeeInr?: number;
+  preDoer?: boolean;
+}) {
   const me = useMe();
   const [kind, setKind] = useState<"full" | "partial">("partial");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const breakdown = computeRefundBreakdown({
+    quoteInr: paid ?? 0,
+    creditsAppliedInr,
+    gatewayFeeInr: gatewayFeeInr || Math.round((paid ?? 0) * 0.025),
+    requestedAmountInr: parseMajorToMinor(amount) ?? 0,
+    kind,
+    preDoer,
+  });
   const send = useAction(
     () => {
-      const minor = kind === "full" && paid ? paid : parseMajorToMinor(amount);
-      if (!minor) throw new Error(`PORTAL: Enter the refund amount in ${currency}.`);
+      const minor = kind === "full" && paid ? breakdown.cashRefundInr : parseMajorToMinor(amount);
+      if (minor === null || minor < 0 || (kind === "partial" && minor === 0)) {
+        throw new Error(`PORTAL: Enter the refund amount in ${currency}.`);
+      }
       return api.recommendRefund(t.id, { kind, amount: minor, currency, note }, me.id);
     },
     { success: "Sent to QQD.", onSuccess: () => onOpenChange(false) },
@@ -225,7 +265,25 @@ function RefundDialog({ t, open, onOpenChange, currency, paid }: { t: Ticket; op
         <div className="space-y-4">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="Type">{({ id }) => <Select id={id} value={kind} onChange={setKind} options={[{ value: "partial", label: "Partial refund" }, { value: "full", label: "Full refund" }]} />}</Field>
-            <Field label={`Amount (${currency})`} hint={kind === "full" ? "Full amount paid" : undefined}>{({ id, describedBy }) => <Input id={id} disabled={kind === "full"} inputMode="decimal" value={kind === "full" && paid ? String(paid / 100) : amount} onChange={(e) => setAmount(e.target.value)} aria-describedby={describedBy} />}</Field>
+            <Field
+              label={`Cash refund (${currency})`}
+              hint={
+                kind === "full" && preDoer
+                  ? `Cash paid minus gateway fee.${creditsAppliedInr > 0 ? ` ₹${(creditsAppliedInr / 100).toFixed(0)} credits restored separately.` : ""}`
+                  : undefined
+              }
+            >
+              {({ id, describedBy }) => (
+                <Input
+                  id={id}
+                  disabled={kind === "full"}
+                  inputMode="decimal"
+                  value={kind === "full" && paid ? String(breakdown.cashRefundInr / 100) : amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  aria-describedby={describedBy}
+                />
+              )}
+            </Field>
           </div>
           <Field label="Recommendation for QQD" required hint="What happened and why this amount.">{({ id, describedBy }) => <Textarea id={id} value={note} onChange={(e) => setNote(e.target.value)} rows={4} aria-describedby={describedBy} />}</Field>
         </div>

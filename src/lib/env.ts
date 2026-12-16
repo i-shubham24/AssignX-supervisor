@@ -31,13 +31,10 @@ function detectPrivilegedKey(name: string, value: string): string | null {
 }
 
 /**
- * Demo mode runs the whole portal on built-in sample data with no backend:
- * - in development it is on unless VITE_DEMO_MODE is exactly "false";
- * - in a production build it is OFF unless VITE_DEMO_MODE is exactly "true", and a
- *   production demo build announces itself on every screen (see DemoBanner).
+ * Demo mode is decided at build time via `VITE_BACKEND_MODE=demo|rest`
+ * (production builds default to `rest`).
  */
-const rawDemo = import.meta.env.VITE_DEMO_MODE;
-const demoMode = import.meta.env.DEV ? rawDemo !== "false" : rawDemo === "true";
+const demoMode = typeof __PORTAL_DEMO__ !== "undefined" ? Boolean(__PORTAL_DEMO__) : false;
 
 const rawApiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
 

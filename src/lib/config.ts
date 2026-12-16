@@ -146,7 +146,7 @@ export const SLA = {
   sourcing: { target: 2 * HOUR, escalate: 4 * HOUR },
   qc: { target: 4 * HOUR, escalate: 8 * HOUR },
   moderation: { target: 15 * MINUTE, escalate: 30 * MINUTE },
-  disbursement: { target: 24 * HOUR, escalate: 36 * HOUR },
+  disbursement: { target: 24 * HOUR, escalate: 24 * HOUR },
   offerExpiry: 2 * HOUR,
   progressStale: 48 * HOUR,
   silentRelease: 14 * 24 * HOUR,
@@ -319,6 +319,9 @@ export function chatPostBlockReason(
   }
   if (actor.segment === "qqd") {
     if (channel === "internal") return "QQD can read this chat but not post.";
+    if (project.status !== "awaiting_quote" && project.status !== "awaiting_payment") {
+      return "QQD cannot post in the client chat after payment.";
+    }
     if (project.supervisor_id) return "The supervisor is the coordinator now. Message them instead.";
   }
   if (actor.segment === "support") {

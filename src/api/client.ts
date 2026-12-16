@@ -14,7 +14,7 @@ import { isMissingRouteMessage, notConnectedError, portalError } from "@/lib/use
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export interface Endpoint {
-  method: "GET" | "POST" | "PUT" | "PATCH";
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
   path: string;
 }
 
@@ -143,9 +143,29 @@ export function newIdempotencyKey(prefix = "idem"): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
 }
 
+function parseRetryAfterMs(header: string | null): number | null {
+  if (!header) return null;
+  const seconds = Number(header.trim());
+  if (Number.isFinite(seconds) && seconds > 0) return Math.min(seconds * 1000, 15_000);
+  const dateMs = Date.parse(header);
+  if (Number.isFinite(dateMs)) {
+    const diff = dateMs - Date.now();
+    if (diff > 0) return Math.min(diff, 15_000);
+  }
+  return null;
+}
+
+function redirectToSignIn(): void {
+  if (typeof window === "undefined") return;
+  const { pathname, search } = window.location;
+  if (pathname.startsWith("/sign-in")) return;
+  const next = encodeURIComponent(`${pathname}${search}`);
+  window.location.assign(`/sign-in?next=${next}`);
+}
+
 export async function call<T>(
   endpoint: Endpoint,
-  demo: () => T,
+  demo: () => T | Promise<T>,
   optionsOrLatency: number | CallOptions = 180,
 ): Promise<T> {
   const opts: CallOptions =
@@ -154,7 +174,7 @@ export async function call<T>(
 
   if (env.demoMode) {
     await sleep(latency + Math.round(Math.random() * 140));
-    return demo();
+    return await demo();
   }
 
   const performFetch = () => {
@@ -178,11 +198,30 @@ export async function call<T>(
       res = await performFetch();
     }
 
+    if (res.status === 429) {
+      const waitMs = parseRetryAfterMs(res.headers.get("Retry-After")) ?? 2000;
+      await sleep(waitMs);
+      res = await performFetch();
+      if (res.status === 429) {
+        const againMs = parseRetryAfterMs(res.headers.get("Retry-After")) ?? 5000;
+        throw portalError(`Too many requests. Please wait ${Math.ceil(againMs / 1000)} seconds and try again.`, 429);
+      }
+    }
+
     if (!res.ok) {
       const errJson = (await res.json().catch(() => null)) as { message?: string | string[] } | null;
       const msg = Array.isArray(errJson?.message) ? errJson.message.join(". ") : errJson?.message;
+      if (res.status === 401) {
+        clearRestTokens();
+        redirectToSignIn();
+        throw portalError("Your session has expired. Please sign in again.", 401);
+      }
       if (res.status === 404 && isMissingRouteMessage(msg)) throw notConnectedError();
-      throw portalError(msg || `${endpoint.method} ${endpoint.path} failed with HTTP ${res.status}`, res.status);
+      // PRD 18.7: 403 and 404 present the same indistinguishable message without leaking IDs or paths.
+      if (res.status === 403 || res.status === 404) {
+        throw portalError("That item was not found.", res.status);
+      }
+      throw portalError(msg || "Something went wrong. Please try again.", res.status);
     }
 
     if (res.status === 204) return undefined as T;
@@ -190,14 +229,13 @@ export async function call<T>(
   } catch (err) {
     if (err instanceof Error && err.name === "PortalError") throw err;
     if (err instanceof DOMException && err.name === "TimeoutError") {
-      throw portalError(`Request timed out for ${endpoint.method} ${endpoint.path}`, 408);
+      throw portalError("The request timed out. Please try again.", 408);
     }
-    throw portalError(
-      `Failed to connect to ${endpoint.method} ${endpoint.path}: ${err instanceof Error ? err.message : String(err)}`,
-    );
+    throw portalError("Unable to reach the server. Check your connection and try again.");
   }
 }
 
 export const GET = (path: string): Endpoint => ({ method: "GET", path });
 export const POST = (path: string): Endpoint => ({ method: "POST", path });
 export const PATCH = (path: string): Endpoint => ({ method: "PATCH", path });
+export const DELETE = (path: string): Endpoint => ({ method: "DELETE", path });

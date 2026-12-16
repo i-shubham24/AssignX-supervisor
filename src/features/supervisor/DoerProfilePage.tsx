@@ -119,12 +119,12 @@ export default function DoerProfilePage() {
             <div className="mt-4 flex flex-wrap gap-1">{d.fields.map((f) => <CategoryBadge key={f} category={f} />)}</div>
             {ratingFlag ? (
               <p className="mt-4 rounded-xl bg-warning-bg p-3 text-xs font-semibold text-warning-ink">
-                {demotionRisk ? "Rating below 3.5: demotion review required (PRD 10.6)." : "Rating below 4.0. Flagged for review and cannot level up."}
+                {demotionRisk ? "Rating below 3.5: demotion review required." : "Rating below 4.0. Flagged for review and cannot level up."}
               </p>
             ) : null}
             {d.status === "removed" ? (
               <p className="mt-4 rounded-xl bg-danger-bg p-3 text-xs font-semibold text-danger-ink">
-                Removed and PAN-hash blacklisted. Cleared payouts remain payable separately (BR-037).
+                Removed and PAN-hash blacklisted. Cleared payouts remain payable separately.
               </p>
             ) : null}
           </Panel>

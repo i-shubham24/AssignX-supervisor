@@ -184,26 +184,20 @@ function mapNestMessage(m: NestMessage): Message {
 
 const noopDemo = () => undefined as never;
 
-export async function fetchRestMessages(projectId: string, channel: Channel): Promise<Message[]> {
+export async function fetchRestMessages(
+  projectId: string,
+  channel: Channel,
+  before?: string | null,
+  limit = 100,
+): Promise<Message[]> {
   const path =
     channel === "internal"
       ? `/api/projects/${encodeURIComponent(projectId)}/internal-messages`
       : `/api/projects/${encodeURIComponent(projectId)}/messages`;
-  // The backend pages 100 at most, newest page first, oldest first inside a page.
-  // Walk back a few pages so long projects show their real history, not just the tail.
-  const pages: NestMessage[][] = [];
-  let before: string | null = null;
-  for (let i = 0; i < HISTORY_MAX_PAGES; i++) {
-    const query: string = `?limit=100${before ? `&before=${encodeURIComponent(before)}` : ""}`;
-    const res: NestMessagesResponse = await call<NestMessagesResponse>(GET(path + query), noopDemo);
-    pages.unshift(res.messages ?? []);
-    if (!res.hasMore || !res.nextCursor) break;
-    before = res.nextCursor;
-  }
-  return pages.flat().map(mapNestMessage);
+  const query = `?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
+  const res = await call<NestMessagesResponse>(GET(path + query), noopDemo);
+  return (res.messages ?? []).map(mapNestMessage);
 }
-
-const HISTORY_MAX_PAGES = 5;
 
 /** Backend discipline words (chat.constants CATEGORY_DISCIPLINE) to PRD categories. */
 const DISCIPLINE_TO_CATEGORY: Record<string, CategorySlug> = {
@@ -248,7 +242,7 @@ export async function fetchRestChatProject(projectId: string): Promise<Project> 
     decline_reason: null,
     liability_decision: null,
     partial_payout_inr: null,
-    payout_status: "pending",
+    payout_status: "queued",
     required_module_id: null,
     workspace_identity: null,
   }));
@@ -371,7 +365,7 @@ export async function fetchRestHeld(): Promise<HeldItem[]> {
       code: item.project.projectCode ?? item.project.code ?? item.project.id,
       title: item.project.title ?? "Project",
       category: normalizeCategorySlug(item.project.category),
-      status: item.project.status ? mapProjectStatus(item.project.status) : "in_progress",
+      status: mapProjectStatus(item.project.status),
     },
     context: [],
   }));

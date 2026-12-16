@@ -119,7 +119,7 @@ async function runTests() {
 
     db.sendOffer(
       sourcingProject.id,
-      { doer_id: doer1.id, discipline: sourcingProject.category, payout_amount_inr: 800000, scope_note: "Initial scope", required_module_id: null, as_additional_part: false },
+      { doer_id: doer1.id, discipline: sourcingProject.category, payout_amount_inr: 800000, scope_note: "Initial scope", required_module_id: null, working_link: "https://docs.google.com/document/d/demo-work-1", as_additional_part: false },
       "op-kabir",
     );
     let pState = db.read.project(sourcingProject.id, "op-kabir");
@@ -135,7 +135,7 @@ async function runTests() {
 
     db.sendOffer(
       sourcingProject.id,
-      { doer_id: doer2.id, discipline: sourcingProject.category, payout_amount_inr: 800000, scope_note: "Initial scope", required_module_id: null, as_additional_part: false },
+      { doer_id: doer2.id, discipline: sourcingProject.category, payout_amount_inr: 800000, scope_note: "Initial scope", required_module_id: null, working_link: "https://docs.google.com/document/d/demo-work-2", as_additional_part: false },
       "op-kabir",
     );
     pState = db.read.project(sourcingProject.id, "op-kabir");
@@ -149,7 +149,7 @@ async function runTests() {
 
     db.sendOffer(
       sourcingProject.id,
-      { doer_id: doer3.id, discipline: sourcingProject.category, payout_amount_inr: 850000, scope_note: "Full scope", required_module_id: null, as_additional_part: false },
+      { doer_id: doer3.id, discipline: sourcingProject.category, payout_amount_inr: 850000, scope_note: "Full scope", required_module_id: null, working_link: "https://docs.google.com/document/d/demo-work-3", as_additional_part: false },
       "op-kabir",
     );
     pState = db.read.project(sourcingProject.id, "op-kabir");
@@ -560,6 +560,50 @@ async function runTests() {
   const staleSourcingUnlocked = isSourcingFallbackUnlocked({ failed_offer_count: 0, supervisor_assigned_at: new Date(Date.now() - 2.5 * 3_600_000).toISOString() });
   const freshSourcingLocked = isSourcingFallbackUnlocked({ failed_offer_count: 0, supervisor_assigned_at: new Date(Date.now() - 30 * 60_000).toISOString() });
   assert(staleSourcingUnlocked && !freshSourcingLocked, "Sourcing fallback unlocks after 2h SLA while remaining locked earlier");
+
+  // Blocker: Working link gate before sending an offer (SP-28)
+  let missingLinkBlocked = false;
+  try {
+    db.sendOffer(
+      sourcingProject.id,
+      { doer_id: qualifiedDoers[3]?.id ?? doer1.id, discipline: "other", payout_amount_inr: 100_000, scope_note: "No link", required_module_id: null, working_link: "", as_additional_part: true },
+      "op-kabir",
+    );
+  } catch {
+    missingLinkBlocked = true;
+  }
+  assert(missingLinkBlocked, "sendOffer blocks sending an offer without a valid working_link");
+
+  // Blocker: Refund maths (pre-doer full refund = cash paid minus gateway fee; credits restored separately)
+  const { computeRefundBreakdown } = await import("../src/lib/margin");
+  const breakdown = computeRefundBreakdown({
+    quoteInr: 10_000_00,
+    creditsAppliedInr: 2_000_00,
+    gatewayFeeInr: 200_00,
+    requestedAmountInr: 10_000_00,
+    kind: "full",
+    preDoer: true,
+  });
+  assert(
+    breakdown.cashPaidInr === 8_000_00 && breakdown.cashRefundInr === 7_800_00 && breakdown.creditsRestoredInr === 2_000_00,
+    "Pre-doer full refund equals cash paid minus gateway fee, with credits restored separately",
+  );
+
+  // Major: QQD appoint & revoke staff + 409 cross-surface email conflict
+  const appointed = db.appointOperator(
+    { full_name: "Neha Test", email: "neha.test@assignx.in", segment: "support", reason: "Adding weekend support coverage" },
+    "op-meera",
+  );
+  assert(appointed.segment === "support", "QQD can appoint Support operator");
+  let duplicateBlocked = false;
+  try {
+    db.appointOperator({ full_name: "Dup", email: "neha.test@assignx.in", segment: "supervisor", reason: "Duplicate check" }, "op-meera");
+  } catch {
+    duplicateBlocked = true;
+  }
+  assert(duplicateBlocked, "Appointing an existing email is rejected");
+  db.revokeOperator(appointed.id, "Coverage rotation ended", "op-meera");
+  assert(!db.read.operators().some((o) => o.id === appointed.id), "QQD can revoke Support operator");
 
   console.log(`\n=================================================`);
   console.log(`QA Phase 2 Summary: ${passed} passed, ${failed} failed`);

@@ -221,7 +221,7 @@ try {
           total: 1,
           items: [
             {
-              project: { id: "p_1", projectCode: "AX-10", title: "Landing", category: "WEBSITE_DEVELOPMENT" },
+              project: { id: "p_1", projectCode: "AX-10", title: "Landing", category: "WEBSITE_DEVELOPMENT", status: "IN_PROGRESS" },
               message: {
                 id: "m_1",
                 projectId: "p_1",
@@ -312,9 +312,11 @@ try {
     failures.push("sendRestMessage must send { body, clientMessageId } matching SendMessageDto");
   }
 
-  const paged = await restWithVersionPrefix.restAdapter.fetchRestMessages("p_7", "internal");
+  const newestPage = await restWithVersionPrefix.restAdapter.fetchRestMessages("p_7", "internal");
+  const olderPage = await restWithVersionPrefix.restAdapter.fetchRestMessages("p_7", "internal", "m_b");
+  const paged = [...olderPage, ...newestPage];
   if (paged.map((m) => m.id).join(",") !== "m_a,m_b,m_c" || paged[0].discipline !== "writing") {
-    failures.push(`fetchRestMessages must walk older pages with ?before= and keep oldest first (got ${paged.map((m) => m.id).join(",")})`);
+    failures.push(`fetchRestMessages must page with ?before= and keep oldest first (got ${paged.map((m) => m.id).join(",")})`);
   }
 
   let missing = null;
@@ -436,8 +438,8 @@ if (envExampleSrc.includes("VITE_SUPABASE")) {
 
 const vercelJsonRaw = readText("vercel.json");
 const vercelConfig = JSON.parse(vercelJsonRaw);
-if (vercelConfig.buildCommand !== "npm run build:demo") {
-  failures.push("vercel.json must keep demo buildCommand while live backend endpoints are still incomplete");
+if (vercelConfig.buildCommand !== "npm run build") {
+  failures.push("vercel.json must build REST mode (`npm run build`) for production deploys");
 }
 const rootHeaders = (vercelConfig.headers ?? []).find((entry) => entry.source === "/(.*)")?.headers ?? [];
 const cspHeader = rootHeaders.find((h) => h.key === "Content-Security-Policy")?.value ?? "";

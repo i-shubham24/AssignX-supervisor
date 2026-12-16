@@ -101,12 +101,14 @@ export interface ProjectDoer {
   liability_decision: "not_at_fault" | "partial" | "at_fault" | null;
   /** Set by the supervisor when liability is partial: what this doer is paid instead. */
   partial_payout_inr: Minor | null;
-  payout_status: "pending" | "released" | "withheld" | "failed";
+  payout_status: PayoutStatus;
   /** Training module the supervisor requires for this project only. */
   required_module_id: string | null;
   /** Anonymous company workspace login for this doer on this project (PRD 11.2). */
   workspace_identity: string | null;
 }
+
+export type PayoutStatus = "queued" | "executing" | "paid" | "failed" | "withheld";
 
 export interface QcRecord {
   checks: Record<string, boolean>;
@@ -374,6 +376,7 @@ export interface VerificationCase {
 /* ------------------------------------------------------------------ */
 
 export interface DisbursementLine {
+  payout_id?: string | null;
   project_doer_id: string;
   doer_code: string;
   discipline: CategorySlug;
@@ -382,7 +385,7 @@ export interface DisbursementLine {
   tds_inr: Minor;
   net_inr: Minor;
   liability_decision: ProjectDoer["liability_decision"];
-  status: "queued" | "executing" | "paid" | "failed" | "withheld";
+  status: PayoutStatus;
   failure_reason: string | null;
   executed_by: string | null;
   executed_at: string | null;
@@ -396,7 +399,7 @@ export interface SupervisorDisbursementLine {
   fy_paid_before_inr: Minor;
   tds_inr: Minor;
   net_inr: Minor;
-  status: "queued" | "executing" | "paid" | "failed";
+  status: PayoutStatus;
   failure_reason: string | null;
   provider_ref: string | null;
   executed_at: string | null;
@@ -466,10 +469,12 @@ export interface RefundRequest {
   gateway_fee_inr?: Minor;
   /** Credits restored back to client balance alongside refund (FR-CR-005). */
   credits_restored_inr?: Minor;
+  /** Cash portion refunded via gateway after deducting gateway fee (pre-doer full refund). */
+  cash_refund_inr?: Minor;
   credit_note_number?: string | null;
   credit_note_url?: string | null;
   approved_at: string;
-  status: "awaiting_execution" | "executing" | "executed" | "failed";
+  status: "awaiting_execution" | "executing" | "executed" | "failed" | "rejected";
   failure_reason?: string | null;
   executed_by: string | null;
   executed_at: string | null;
@@ -502,6 +507,7 @@ export interface AuditLogEntry {
   target_id: string;
   before: string | null;
   after: string | null;
+  reversal_of?: string | null;
   created_at: string;
 }
 

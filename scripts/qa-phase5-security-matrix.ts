@@ -7,6 +7,7 @@
 
 import * as db from "../src/demo/db";
 import { chatPostBlockReason, CLIENT_LABEL } from "../src/lib/config";
+import { parsePortalSegment } from "../src/lib/rest-auth";
 import { checkWorkspaceUrl } from "../src/lib/safe-url";
 import { cleanText, detectBriefPii } from "../src/lib/input-safety";
 
@@ -45,6 +46,7 @@ function expectThrows(fn: () => unknown, label: string, expectedMessage?: string
 }
 
 console.log("1. Role Permission Matrix (NFR-024 / AC-31):");
+assert(parsePortalSegment("ADMIN") === null && parsePortalSegment("FOUNDER") === null, "Admin and Founder roles are refused in Supervisor Portal");
 // Supervisors cannot access QQD money or admin operations.
 expectThrows(
   () => db.sendQuote("p-1284", { amount: 100_00, currency: "EUR", delivery_duration_hours: 24, expected_doer_cost_inr: 4000_00, note: "" }, "op-kabir"),
@@ -110,9 +112,9 @@ async function runLivePermissionMatrix() {
     return;
   }
   const cases: Array<{ label: string; method: "GET" | "POST"; path: string; cookieEnv: string; expectStatus: number[] }> = [
-    { label: "Supervisor blocked from QQD executePayout (live)", method: "POST", path: "/portal/payouts/pd-1/execute", cookieEnv: "PORTAL_SUPERVISOR_AUTH", expectStatus: [401, 403] },
-    { label: "Support blocked from QQD executeRefund (live)", method: "POST", path: "/portal/refunds/rf-1/execute", cookieEnv: "PORTAL_SUPPORT_AUTH", expectStatus: [401, 403] },
-    { label: "Supervisor blocked from cross-owner project (live)", method: "GET", path: "/portal/projects/non-owner-check", cookieEnv: "PORTAL_SUPERVISOR_AUTH", expectStatus: [401, 403, 404] },
+    { label: "Supervisor blocked from QQD executePayout (live)", method: "POST", path: "/portal/payouts/pd-1/execute", cookieEnv: "PORTAL_SUPERVISOR_AUTH", expectStatus: [403] },
+    { label: "Support blocked from QQD executeRefund (live)", method: "POST", path: "/portal/refunds/rf-1/execute", cookieEnv: "PORTAL_SUPPORT_AUTH", expectStatus: [403] },
+    { label: "Supervisor blocked from cross-owner project (live)", method: "GET", path: "/portal/projects/non-owner-check", cookieEnv: "PORTAL_SUPERVISOR_AUTH", expectStatus: [404] },
   ];
   for (const tc of cases) {
     const auth = process.env[tc.cookieEnv];

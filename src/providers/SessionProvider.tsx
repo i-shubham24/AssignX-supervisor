@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "react";
 import type { Operator, Segment } from "@/types/domain";
-import { operators, DEMO_IDENTITY } from "@/demo/seed";
+import { loadDemoSeed } from "@/demo/load";
 import { env } from "@/lib/env";
+import { configureCategories } from "@/lib/config";
 import {
   clearRestTokens,
   extractRestUser,
@@ -43,6 +44,8 @@ async function fetchRestMe(token: string | null): Promise<Response> {
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [demoSegment, setDemoSegment] = useState<Segment | null>(() => (env.demoMode ? readStored() : null));
+  const [demoOperators, setDemoOperators] = useState<Operator[]>([]);
+  const [demoIdentity, setDemoIdentity] = useState<Record<Segment, string> | null>(null);
   const [liveState, setLiveState] = useState<{ operator: Operator | null; segment: Segment | null; loading: boolean }>({
     operator: null,
     segment: null,
@@ -50,6 +53,19 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   });
 
   const queryClient = useQueryClient();
+
+  useEffect(() => {
+    if (!__PORTAL_DEMO__) return;
+    let active = true;
+    void loadDemoSeed().then((seed) => {
+      if (!active) return;
+      setDemoOperators(seed.operators);
+      setDemoIdentity(seed.DEMO_IDENTITY);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const hydrateLive = useCallback(async () => {
     if (env.demoMode || env.configError) return;
@@ -80,13 +96,27 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (env.demoMode || env.configError) return;
     void hydrateLive();
+    // Hydrate PRD category catalogue from AdminX config when available (SP-22).
+    void fetch(resolvePortalUrl("/api/config/categories"), {
+      headers: { Accept: "application/json" },
+      credentials: "include",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { categories?: Array<{ slug: string; label?: string; short?: string; expert?: string }> } | null) => {
+        if (data?.categories && Array.isArray(data.categories)) {
+          configureCategories(
+            data.categories as Array<{ slug: Parameters<typeof configureCategories>[0][number]["slug"]; label?: string; short?: string; expert?: string }>,
+          );
+        }
+      })
+      .catch(() => undefined);
   }, [hydrateLive]);
 
   const operator = useMemo(() => {
     if (!env.demoMode) return liveState.operator;
-    if (!demoSegment) return null;
-    return operators.find((o) => o.id === DEMO_IDENTITY[demoSegment]) ?? null;
-  }, [demoSegment, liveState.operator]);
+    if (!demoSegment || !demoIdentity) return null;
+    return demoOperators.find((o) => o.id === demoIdentity[demoSegment]) ?? null;
+  }, [demoSegment, demoOperators, demoIdentity, liveState.operator]);
 
   const segment = env.demoMode ? demoSegment : liveState.segment;
 
@@ -122,15 +152,35 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     const refreshToken = getRestRefreshToken();
+    const headers = buildPortalHeaders(undefined, false, "POST");
     clearRestTokens();
     setLiveState({ operator: null, segment: null, loading: false });
     void fetch(resolvePortalUrl("/api/auth/logout"), {
       method: "POST",
-      headers: buildPortalHeaders(undefined, false, "POST"),
+      headers,
       credentials: "include",
       body: JSON.stringify(refreshToken ? { refreshToken } : {}),
     }).catch(() => undefined);
   }, [queryClient]);
+
+  const verifyStepUp = useCallback(async (code: string): Promise<boolean> => {
+    const clean = code.replace(/\s+/g, "");
+    if (!/^\d{6}$/.test(clean)) return false;
+    if (env.demoMode) return clean === "123456";
+    try {
+      const res = await fetch(resolvePortalUrl("/api/auth/2fa/step-up"), {
+        method: "POST",
+        headers: buildPortalHeaders(undefined, false, "POST"),
+        credentials: "include",
+        body: JSON.stringify({ code: clean }),
+      });
+      if (!res.ok) return false;
+      const data = (await res.json().catch(() => ({}))) as { verified?: boolean };
+      return Boolean(data.verified);
+    } catch {
+      return false;
+    }
+  }, []);
 
   const value = useMemo(
     () => ({
@@ -140,9 +190,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       needsMfa: false,
       signIn,
       refreshSession: hydrateLive,
+      verifyStepUp,
       signOut,
     }),
-    [operator, segment, liveState.loading, signIn, hydrateLive, signOut],
+    [operator, segment, liveState.loading, signIn, hydrateLive, verifyStepUp, signOut],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

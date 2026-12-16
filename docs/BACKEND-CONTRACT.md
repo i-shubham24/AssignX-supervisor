@@ -19,21 +19,21 @@ Money is integer minor units. Fields ending `_inr` are INR paise. `quote_amount`
 | `fetchMessages` | `GET /api/portal/projects/:id/messages?channel=` | Scoped | Includes held and removed messages for staff (FR-CH-012) |
 | `fetchHeld` | `GET /api/portal/queues/moderation` | All | Supervisor: own projects only |
 | `fetchDoers`, `fetchDoer`, `fetchDoerProjects` | `GET /api/portal/doers[/:id[/projects]]` | Supervisor, QQD | |
-| `fetchTickets`, `fetchTicket` | `GET /api/portal/tickets`, `/tickets/:id` | Support, QQD; supervisor own projects | Built (0183) |
+| `fetchTickets`, `fetchTicket` | `GET /api/portal/tickets`, `/tickets/:id` | Support, QQD; supervisor own projects | Pending backend route |
 | `fetchVerification` | `GET /api/portal/doers?view=verification` | QQD, Supervisor | |
 | `fetchRefunds` | `GET /api/portal/refunds` | QQD | |
 | `fetchTraining` | `GET /api/portal/training` | QQD | |
 | `fetchRateBands` | `GET /api/portal/rate-reference` | QQD | Config table from AdminX |
 | `fetchLedger` | `GET /api/portal/ledger` | QQD | Append-only |
 | `fetchActivity`, `fetchNotifications`, `fetchOperators` | `GET /api/portal/activity`, `/notifications`, `/people?kind=operators` | All | |
-| `sendQuote` | `POST /api/portal/projects/:id/quote` | QQD | Built (0173 `portal_send_quote`). Body: `amount` (INR paise), `currency` (`INR` only for now), `delivery_duration_hours`, `note`. The server splits it 33% doers, 33% supervisor, 34% AssignX and returns the three shares. 422 when deadline minus duration is past (FR-SV-005) or the currency isn't INR; 409 on the wrong status or the 3-quote limit. On an unpaid quote it updates it and posts "Your quote has been updated" |
-| `reopenQuote` | `POST /api/portal/projects/:id/reopen-quote` | QQD | Built (0173 `portal_reopen_quote`). Unpaid quote, or one cancelled for expiry, back to the quote queue. `cron-middleware` cancels quotes 24h after expiry (PRD 6.8) |
+| `sendQuote` | `POST /api/portal/projects/:id/quote` | QQD | Body: `amount` (INR paise), `currency` (`INR` only for now), `delivery_duration_hours`, `note`. The server splits it 33% doers, 33% supervisor, 34% AssignX and returns the three shares. 422 when deadline minus duration is past (FR-SV-005) or the currency isn't INR; 409 on the wrong status or the 3-quote limit. On an unpaid quote it updates it and posts "Your quote has been updated" |
+| `reopenQuote` | `POST /api/portal/projects/:id/reopen-quote` | QQD | Unpaid quote, or one cancelled for expiry, back to the quote queue. `cron-middleware` cancels quotes 24h after expiry (PRD 6.8) |
 | `fetchApplications`, `decideSupervisorApplication`, `updateApplicationChecks` | `/api/portal/supervisor-applications[/:id[/decide]]` | QQD only | ID check and interview required before approval (FR-SV-014) |
 | `fetchTrainingModule`, `updateModule` | `GET /api/portal/training/:id`, `PATCH /training/:id/content` | QQD | Body is plain text; video links limited to YouTube, Vimeo, Loom |
 | `fetchWorkspaceLogins`, `addWorkspaceLogins` | `GET/POST /api/portal/workspace-logins` | QQD | Pool of anonymous logins; one per doer per project |
 | `changeProjectCategory`, `declineProject` | `PATCH /api/portal/projects/:id/category`, `POST .../decline` | QQD | Internal re-categorization from "Something Else" and rejecting out-of-scope academic/cyber-security tasks (`SP-11`) |
 | `recordChargeback` | `POST /api/portal/projects/:id/chargeback` | QQD | Records gateway dispute (`amount_inr`, `provider_ref`, `reason`), draws down 90d reserve anchored to `approved_at`, links evidence (`SP-13`) |
-| `assignSupervisor`, `reassignSupervisor` | `POST /api/portal/projects/:id/assign-supervisor`, `/reassign-supervisor` | QQD | Built (0175 `portal_assign_supervisor`). Body `supervisor_id`, plus `reason` on a reassign. Returns `{ active_projects, category_match }` for warnings. 409 on the wrong status or an already assigned project |
+| `assignSupervisor`, `reassignSupervisor` | `POST /api/portal/projects/:id/assign-supervisor`, `/reassign-supervisor` | QQD | Body `supervisor_id`, plus `reason` on a reassign. Returns `{ active_projects, category_match }` for warnings. 409 on the wrong status or an already assigned project |
 | `sendOffer` | `POST /api/portal/projects/:id/offer-doer` | Supervisor, QQD | Body `doer_id`, `discipline` (8 PRD slugs), `payout_amount_inr` (paise), `scope_note`, `required_module_id`. Verified doers only, live project cap, one open offer per part, within the 33% doer share, expiry from `portal_config` (`SP-14`) |
 | `withdrawOffer` | `POST /api/portal/offers/:id/withdraw` | Supervisor, QQD | |
 | `openToPool`, `selfAssign` | `POST /api/portal/projects/:id/open-pool`, `/self-assign` | Supervisor, QQD | Unlocks after 2 failed offers or when sourcing hits the 2h SLA target (`SP-21`) |

@@ -78,7 +78,8 @@ export const useApplications = (o: { enabled?: boolean } = {}) =>
   useQuery({ queryKey: ["portal", "applications"], queryFn: api.fetchApplications, enabled: o.enabled ?? true });
 export const useWorkspaceLogins = () => useQuery({ queryKey: ["portal", "workspace-logins"], queryFn: api.fetchWorkspaceLogins });
 export const useRateBands = () => useQuery({ queryKey: keys.rateBands, queryFn: api.fetchRateBands, staleTime: 10 * 60_000 });
-export const useLedger = () => useQuery({ queryKey: keys.ledger, queryFn: api.fetchLedger });
+export const useLedger = (projectId?: string) =>
+  useQuery({ queryKey: [...keys.ledger, projectId ?? "all"], queryFn: () => api.fetchLedger(projectId) });
 export const useAuditLog = () => useQuery({ queryKey: keys.audit, queryFn: api.fetchAuditLog });
 export const useActivity = () => useQuery({ queryKey: keys.activity, queryFn: api.fetchActivity, ...LIVE });
 export const useNotifications = (segment: Segment) =>

@@ -1,8 +1,8 @@
 import { CATEGORY_SLUGS } from "./config";
 import type { CategorySlug, Operator, Segment } from "@/types/domain";
 
-const REST_ACCESS_KEY = "assignx.portal.rest.access";
 const REST_REFRESH_KEY = "assignx.portal.rest.refresh";
+let memoryAccessToken: string | null = null;
 
 /** Translates backend `WorkCategory` values (upper/snake) and legacy slugs into the 8 PRD categories. */
 const CATEGORY_MAP: Record<string, CategorySlug> = {
@@ -24,6 +24,7 @@ const CATEGORY_MAP: Record<string, CategorySlug> = {
   mobile_app_development: "it",
   ai: "ai",
   "ai-automation": "ai",
+  "ai-agents-automations": "ai",
   ai_automation: "ai",
   marketing: "marketing",
   digital_marketing: "marketing",
@@ -57,12 +58,7 @@ export function normalizeCategorySlug(raw: unknown): CategorySlug {
 }
 
 export function getRestAccessToken(): string | null {
-  if (typeof window === "undefined") return null;
-  try {
-    return window.sessionStorage.getItem(REST_ACCESS_KEY);
-  } catch {
-    return null;
-  }
+  return memoryAccessToken;
 }
 
 export function getRestRefreshToken(): string | null {
@@ -75,11 +71,9 @@ export function getRestRefreshToken(): string | null {
 }
 
 export function setRestTokens(accessToken?: string | null, refreshToken?: string | null): void {
+  memoryAccessToken = accessToken ? accessToken : null;
   if (typeof window === "undefined") return;
   try {
-    if (accessToken) window.sessionStorage.setItem(REST_ACCESS_KEY, accessToken);
-    else window.sessionStorage.removeItem(REST_ACCESS_KEY);
-
     if (refreshToken !== undefined) {
       if (refreshToken) window.sessionStorage.setItem(REST_REFRESH_KEY, refreshToken);
       else window.sessionStorage.removeItem(REST_REFRESH_KEY);
@@ -90,9 +84,9 @@ export function setRestTokens(accessToken?: string | null, refreshToken?: string
 }
 
 export function clearRestTokens(): void {
+  memoryAccessToken = null;
   if (typeof window === "undefined") return;
   try {
-    window.sessionStorage.removeItem(REST_ACCESS_KEY);
     window.sessionStorage.removeItem(REST_REFRESH_KEY);
   } catch {
     // Restricted storage context.
@@ -101,13 +95,12 @@ export function clearRestTokens(): void {
 
 /**
  * Normalize a role or segment claim from NestJS assignX-backend (`QQD`, `SUPERVISOR`,
- * `SUPPORT`, `ADMIN`, `FOUNDER`) or lowercase portal strings.
+ * `SUPPORT`). `ADMIN` and `FOUNDER` are refused here: admins use AdminX.
  */
 export function parsePortalSegment(raw: unknown): Segment | null {
   if (typeof raw !== "string") return null;
   const v = raw.trim().toLowerCase();
   if (v === "qqd" || v === "supervisor" || v === "support") return v;
-  if (v === "admin" || v === "founder") return "qqd";
   return null;
 }
 

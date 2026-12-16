@@ -1,11 +1,14 @@
+import { useState } from "react";
 import { Download, ReceiptText } from "lucide-react";
 import { Link } from "react-router-dom";
 import { useAction, useProjects, useRefunds } from "@/api/hooks";
 import * as api from "@/api/portal";
-import { useMe } from "@/providers/session";
+import { useMe, useSession } from "@/providers/session";
 import { EmptyState, ErrorState, KeyValue, Money, PageHeader, Panel } from "@/components/portal/kit";
 import { CategoryBadge, Code, Pill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
+import { Field, Input, Textarea } from "@/components/ui/field";
+import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { triggerFileDownload } from "@/lib/attachment-files";
 import { formatDateTime, formatRelative } from "@/lib/datetime";
 import { formatInr } from "@/lib/money";
@@ -53,7 +56,9 @@ export default function RefundsPage() {
                 <span className="min-w-0 flex-1 truncate font-semibold">{r.project.title}</span>
                 <Money amount={r.amount} currency={r.currency} />
                 <span className="text-xs text-ink-3">{r.executed_by}, {r.executed_at ? formatRelative(r.executed_at) : ""}</span>
-                <Pill tone="success">Refunded</Pill>
+                <Pill tone={r.status === "rejected" ? "neutral" : "success"}>
+                  {r.status === "rejected" ? "Rejected" : "Refunded"}
+                </Pill>
               </li>
             ))}
           </ul>
@@ -65,7 +70,37 @@ export default function RefundsPage() {
 
 function RefundCard({ r, preDoer }: { r: RefundRequest; preDoer: boolean }) {
   const me = useMe();
-  const exec = useAction(() => api.executeRefund(r.id, me.id), { success: "Refund started. The project is now cancelled." });
+  const { verifyStepUp } = useSession();
+  const [stepUpOpen, setStepUpOpen] = useState(false);
+  const [totpCode, setTotpCode] = useState("");
+  const [stepUpError, setStepUpError] = useState<string | null>(null);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectReason, setRejectReason] = useState("");
+  const exec = useAction(
+    async () => {
+      const ok = await verifyStepUp(totpCode);
+      if (!ok) {
+        setStepUpError("Invalid authenticator code. Try again.");
+        throw new Error("PORTAL: Invalid authenticator code.");
+      }
+      return api.executeRefund(r.id, me.id);
+    },
+    {
+      success: "Refund started. The project is now cancelled.",
+      onSuccess: () => {
+        setStepUpOpen(false);
+        setTotpCode("");
+        setStepUpError(null);
+      },
+    },
+  );
+  const reject = useAction(() => api.rejectRefund(r.id, rejectReason, me.id), {
+    success: "Refund rejected.",
+    onSuccess: () => {
+      setRejectOpen(false);
+      setRejectReason("");
+    },
+  });
   const exportPack = useAction(
     async () => {
       const pack = await api.fetchChargebackEvidence(r.project.id, me.id);
@@ -120,11 +155,67 @@ function RefundCard({ r, preDoer }: { r: RefundRequest; preDoer: boolean }) {
           </div>
           {!r.liability_decision && !preDoer ? <p className="mt-3 text-xs font-semibold text-warning-ink">The supervisor must decide doer fault first.</p> : null}
           {!r.liability_decision && preDoer ? <p className="mt-3 text-xs text-ink-3">Pre-doer refund: no supervisor decision needed.</p> : null}
-          <Button variant="primary" className="mt-4" disabled={!r.liability_decision && !preDoer} loading={exec.isPending} onClick={() => exec.mutate(undefined)}>
-            Issue refund
-          </Button>
+          <div className="mt-4 flex flex-col gap-2">
+            <Button variant="primary" disabled={!r.liability_decision && !preDoer} onClick={() => setStepUpOpen(true)}>
+              Issue refund
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setRejectOpen(true)}>
+              Reject refund
+            </Button>
+          </div>
         </div>
       </div>
+      <Dialog open={stepUpOpen} onOpenChange={setStepUpOpen}>
+        <DialogContent
+          title="Confirm with authenticator"
+          description={`Enter your 6-digit authenticator code before issuing ${r.project.code} refund.`}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setStepUpOpen(false)}>Cancel</Button>
+              <Button variant="primary" loading={exec.isPending} disabled={totpCode.replace(/\s+/g, "").length !== 6} onClick={() => exec.mutate(undefined)}>
+                Confirm &amp; issue
+              </Button>
+            </>
+          }
+        >
+          <Field label="6-digit authenticator code" error={stepUpError} required>
+            {({ id, describedBy, invalid }) => (
+              <Input
+                id={id}
+                inputMode="numeric"
+                maxLength={6}
+                value={totpCode}
+                onChange={(e) => {
+                  setStepUpError(null);
+                  setTotpCode(e.target.value.replace(/\D/g, "").slice(0, 6));
+                }}
+                placeholder="123456"
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                autoFocus
+              />
+            )}
+          </Field>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={rejectOpen} onOpenChange={setRejectOpen}>
+        <DialogContent
+          title="Reject refund request"
+          description="Explain why this refund request is declined."
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setRejectOpen(false)}>Cancel</Button>
+              <Button variant="danger" loading={reject.isPending} disabled={rejectReason.trim().length < 10} onClick={() => reject.mutate(undefined)}>
+                Reject refund
+              </Button>
+            </>
+          }
+        >
+          <Field label="Reason" required>
+            {({ id }) => <Textarea id={id} rows={3} value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} autoFocus />}
+          </Field>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

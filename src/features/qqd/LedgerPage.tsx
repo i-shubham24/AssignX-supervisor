@@ -4,6 +4,7 @@ import { useAuditLog, useLedger } from "@/api/hooks";
 import { PageHeader, Panel, Segmented } from "@/components/portal/kit";
 import { QueueTable } from "@/components/portal/QueueTable";
 import { Code, Pill } from "@/components/portal/pills";
+import { Input } from "@/components/ui/field";
 import { KpiStrip } from "@/features/overview/widgets";
 import { formatDateTime } from "@/lib/datetime";
 import { formatInr, formatMoney, sumMinor } from "@/lib/money";
@@ -21,7 +22,9 @@ const TYPE: Record<LedgerEntry["type"], { label: string; tone: React.ComponentPr
 
 /** Money in, money out, margin, and append-only audit trail (BR-031, FR-SV-004). */
 export default function LedgerPage() {
-  const { data, isLoading } = useLedger();
+  const [projectFilter, setProjectFilter] = useState("");
+  const trimmedFilter = projectFilter.trim() || undefined;
+  const { data, isLoading } = useLedger(trimmedFilter);
   const audit = useAuditLog();
   const [view, setView] = useState<"ledger" | "audit">("ledger");
   const rows = data ?? [];
@@ -43,7 +46,7 @@ export default function LedgerPage() {
           { label: "Reserve held", value: formatInr(sum("reserve_held") - sum("reserve_released") - sum("chargeback")), foot: "Released 90d after approval" },
         ]}
       />
-      <div className="mt-5 mb-3">
+      <div className="mt-5 mb-3 flex flex-wrap items-center justify-between gap-3">
         <Segmented
           aria-label="Ledger view"
           value={view}
@@ -53,6 +56,15 @@ export default function LedgerPage() {
             { value: "audit", label: "Audit log", count: auditRows.length },
           ]}
         />
+        {view === "ledger" ? (
+          <Input
+            aria-label="Filter by project code"
+            className="w-48"
+            value={projectFilter}
+            onChange={(e) => setProjectFilter(e.target.value)}
+            placeholder="Filter by project (e.g. AX-001219)"
+          />
+        ) : null}
       </div>
       {view === "ledger" ? (
         <Panel padded={false}>

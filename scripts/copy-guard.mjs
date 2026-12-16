@@ -22,6 +22,10 @@ const RULES = [
   [/\s--\s/g, "a double hyphen standing in for a dash"],
 ];
 
+const UI_RULES = [
+  [/["'`](?:[^"'`]*\b(?:PRJ|SP|FR-[A-Z]{2})-\d+\b[^"'`]*)["'`]/g, "an internal spec or ticket ID in UI text"],
+];
+
 const findings = [];
 
 function scanFile(full) {
@@ -33,6 +37,14 @@ function scanFile(full) {
       pattern.lastIndex = 0;
       if (pattern.test(line)) {
         findings.push(`${full.replace(ROOT, ".")}:${index + 1}  contains ${label}`);
+      }
+    }
+    if (extname(full) === ".tsx" && full.includes("features")) {
+      for (const [pattern, label] of UI_RULES) {
+        pattern.lastIndex = 0;
+        if (pattern.test(line)) {
+          findings.push(`${full.replace(ROOT, ".")}:${index + 1}  contains ${label}`);
+        }
       }
     }
   });

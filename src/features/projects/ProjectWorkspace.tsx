@@ -367,7 +367,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
             <DialogContent
               wide
               title="Client live document viewer preview"
-              description="PRD 9.3: Writing & research clients inspect server-stripped live workspace content without raw doer identity or edit access."
+              description="Writing & research clients inspect server-stripped live workspace content without raw doer identity or edit access."
               footer={<Button variant="ghost" onClick={() => setLiveDocOpen(false)}>Close</Button>}
             >
               <div className="space-y-3 text-[13px]">
@@ -583,7 +583,7 @@ function TeamPanel({ p, canAct }: { p: Project; canAct: boolean }) {
         <Dialog open onOpenChange={(v) => !v && setRateTarget(null)}>
           <DialogContent
             title={`Rate ${rateTarget.doer_code}`}
-            description="PRD 10.10: Supervisor ratings feed level progression and review flags."
+            description="Supervisor ratings feed level progression and review flags."
             footer={
               <>
                 <Button variant="ghost" onClick={() => setRateTarget(null)}>Cancel</Button>
@@ -753,7 +753,7 @@ function BriefPanel({ p, canEdit }: { p: Project; canEdit: boolean }) {
           <DialogContent
             wide
             title="Redact brief & attachments for doers"
-            description="Strip client names, company links, email addresses and phone numbers before exposing to Dolancer (PRD 10.1)."
+            description="Strip client names, company links, email addresses and phone numbers before exposing to Dolancer."
             footer={
               <>
                 <Button variant="ghost" onClick={() => setRedactOpen(false)}>Cancel</Button>

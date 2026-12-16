@@ -7,6 +7,7 @@ import { useMe } from "@/providers/session";
 import { CATEGORIES, CATEGORY_SLUGS, DOER_CONCURRENCY_CAP, REVENUE_SPLIT } from "@/lib/config";
 import { doerPoolLeft } from "@/lib/margin";
 import { detectBriefPii } from "@/lib/input-safety";
+import { checkWorkspaceUrl } from "@/lib/safe-url";
 import { formatInr, minorToMajorString, parseMajorToMinor } from "@/lib/money";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { Button } from "@/components/ui/button";
@@ -33,7 +34,9 @@ export function OfferDialog({ project, open, onOpenChange }: { project: Project;
   const [availability, setAvailability] = useState<AvailabilityFilter>("available");
   const [workedWith, setWorkedWith] = useState(false);
   const [selected, setSelected] = useState<Doer | null>(null);
+  const existingLink = project.doers.find((d) => d.working_link)?.working_link ?? "";
   const [payout, setPayout] = useState("");
+  const [workingLink, setWorkingLink] = useState(existingLink);
   const [scope, setScope] = useState("");
   const [moduleId, setModuleId] = useState<string>("none");
   const [error, setError] = useState<string | null>(null);
@@ -66,9 +69,14 @@ export function OfferDialog({ project, open, onOpenChange }: { project: Project;
         setError("Enter the payout in rupees, for example 6500.");
         throw new Error("PORTAL: Enter the payout in rupees, for example 6500.");
       }
+      const linkCheck = checkWorkspaceUrl(workingLink);
+      if (!linkCheck.ok) {
+        setError(linkCheck.reason ?? "Enter a valid company workspace link first.");
+        throw new Error(linkCheck.reason ?? "PORTAL: Enter a valid company workspace link first.");
+      }
       return api.sendOffer(
         project.id,
-        { doer_id: selected.id, discipline, payout_amount_inr: amount, scope_note: scope, required_module_id: moduleId === "none" ? null : moduleId, as_additional_part: additional },
+        { doer_id: selected.id, discipline, payout_amount_inr: amount, scope_note: scope, required_module_id: moduleId === "none" ? null : moduleId, working_link: linkCheck.url, as_additional_part: additional },
         me.id,
       );
     },
@@ -205,6 +213,21 @@ export function OfferDialog({ project, open, onOpenChange }: { project: Project;
                 {project.quote_amount_inr ? (
                   <MarginPreview quoteInr={project.quote_amount_inr - project.credits_applied_inr} otherPayouts={activeParts.filter((p) => p.status !== "offered").reduce((s, p) => s + p.payout_amount_inr, 0)} payout={parseMajorToMinor(payout) ?? 0} />
                 ) : null}
+                <Field label="Company workspace link" required hint="Required before sending an offer so the doer can start immediately upon acceptance.">
+                  {({ id, describedBy }) => (
+                    <Input
+                      id={id}
+                      type="url"
+                      value={workingLink}
+                      onChange={(e) => {
+                        setError(null);
+                        setWorkingLink(e.target.value);
+                      }}
+                      placeholder="https://docs.google.com/document/d/..."
+                      aria-describedby={describedBy}
+                    />
+                  )}
+                </Field>
                 <Field label={additional ? "This doer's part" : "Scope note"} hint="What this doer will do. No client details.">
                   {({ id, describedBy }) => <Textarea id={id} value={scope} onChange={(e) => setScope(e.target.value)} rows={3} aria-describedby={describedBy} placeholder={additional ? "For example: all landing page copy and FAQ" : "Optional"} />}
                 </Field>

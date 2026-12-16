@@ -53,3 +53,42 @@ export function projectMargin(p: Pick<Project, "quote_amount_inr" | "credits_app
 export function reserveFor(margin: Minor | null): Minor {
   return margin && margin > 0 ? percentOf(margin, RESERVE_PERCENT_OF_MARGIN) : 0;
 }
+
+export interface RefundBreakdown {
+  cashPaidInr: Minor;
+  gatewayFeeDeductedInr: Minor;
+  cashRefundInr: Minor;
+  creditsRestoredInr: Minor;
+}
+
+/**
+ * One canonical refund rule:
+ * - Pre-doer full refund: cash paid minus the gateway fee; only the credit portion is restored as credits.
+ * - Partial or post-doer refunds: cash refund up to cash paid, no double credit restoration.
+ */
+export function computeRefundBreakdown(params: {
+  quoteInr: Minor;
+  creditsAppliedInr: Minor;
+  gatewayFeeInr: Minor;
+  requestedAmountInr: Minor;
+  kind: "full" | "partial";
+  preDoer: boolean;
+}): RefundBreakdown {
+  const cashPaidInr = Math.max(0, params.quoteInr - Math.max(0, params.creditsAppliedInr));
+  if (params.kind === "full" && params.preDoer) {
+    const gatewayFeeDeductedInr = Math.min(cashPaidInr, Math.max(0, params.gatewayFeeInr));
+    const cashRefundInr = Math.max(0, cashPaidInr - gatewayFeeDeductedInr);
+    return {
+      cashPaidInr,
+      gatewayFeeDeductedInr,
+      cashRefundInr,
+      creditsRestoredInr: Math.max(0, params.creditsAppliedInr),
+    };
+  }
+  return {
+    cashPaidInr,
+    gatewayFeeDeductedInr: 0,
+    cashRefundInr: Math.min(cashPaidInr, Math.max(0, params.requestedAmountInr)),
+    creditsRestoredInr: 0,
+  };
+}

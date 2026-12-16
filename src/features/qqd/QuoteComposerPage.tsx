@@ -10,6 +10,7 @@ import { formatInr, formatMoney, parseMajorToMinor } from "@/lib/money";
 import { revenueSplit } from "@/lib/margin";
 import { cn } from "@/lib/cn";
 import { env } from "@/lib/env";
+import { isOutOfScopeCategory } from "@/lib/rest-auth";
 import { AttachmentPreviewDialog, type PreviewTarget } from "@/components/portal/AttachmentPreviewDialog";
 import { DemoNote, ErrorState, KeyValue, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
 import { CategoryBadge, Code, SideTag, StatusPill, UrgencyPill } from "@/components/portal/pills";
@@ -99,6 +100,12 @@ function Composer({ p }: { p: Project }) {
         <div className="min-w-0 space-y-4">
           <Panel title="Task details">
             <p className="prose-plain text-[14px] leading-relaxed text-ink-2">{p.description}</p>
+            {(isOutOfScopeCategory(p.category) || /\b(homework|assignment|coursework|exam|dissertation|thesis|essay)\b/i.test(`${p.title} ${p.description}`)) ? (
+              <div className="mt-3 flex items-start gap-2 rounded-xl border border-warning-dot/40 bg-warning-bg p-3 text-xs font-medium text-warning-ink">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                <span>Possible out-of-scope academic or security request. Review and decline if it breaches service terms.</span>
+              </div>
+            ) : null}
             {p.category_answers.length ? (
               <dl className="mt-4 divide-y divide-line-subtle rounded-xl border border-line-card">
                 {p.category_answers.map((a) => (

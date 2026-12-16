@@ -8,6 +8,7 @@ export interface SessionValue {
   needsMfa: boolean;
   signIn: (segment: Segment) => void;
   refreshSession: () => Promise<void>;
+  verifyStepUp: (code: string) => Promise<boolean>;
   signOut: () => void;
 }
 

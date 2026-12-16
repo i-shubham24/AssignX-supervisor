@@ -231,7 +231,7 @@ function assignment(projectId: string, doerN: number, discipline: CategorySlug, 
     decline_reason: null,
     liability_decision: null,
     partial_payout_inr: null,
-    payout_status: "pending",
+    payout_status: "queued",
     required_module_id: null,
     workspace_identity: null,
     ...opts,
@@ -538,7 +538,7 @@ export const projects: Project[] = [
     description: "Six watercolour-style illustrations for a wedding website.",
     quote_amount: 21_000, quote_amount_inr: inr(21_000, "USD"), expected_doer_cost_inr: 7_000_00, qqd_id: "op-arjun", supervisor_id: "op-kabir",
     paid_at: ago(18 * DAY), delivered_at: ago(10 * DAY), approved_at: ago(8 * DAY), payout_released_at: ago(7 * DAY), created_at: ago(19 * DAY),
-    doers: [assignment("p-1213", 1002, "design", 7_000_00, { accepted_at: ago(18 * DAY), status: "completed", payout_status: "released" })],
+    doers: [assignment("p-1213", 1002, "design", 7_000_00, { accepted_at: ago(18 * DAY), status: "completed", payout_status: "paid" })],
   }),
 
   /* ---- Cancelled ---- */

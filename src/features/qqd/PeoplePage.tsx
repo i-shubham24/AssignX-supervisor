@@ -1,21 +1,75 @@
 import { useState } from "react";
-import { Star } from "lucide-react";
-import { useDoers, useOperators } from "@/api/hooks";
+import { Star, UserPlus } from "lucide-react";
+import { useAction, useDoers, useOperators } from "@/api/hooks";
+import * as api from "@/api/portal";
+import { useMe } from "@/providers/session";
 import { PageHeader, Panel, Segmented } from "@/components/portal/kit";
 import { QueueTable } from "@/components/portal/QueueTable";
 import { CategoryBadge, Code, Pill } from "@/components/portal/pills";
+import { Button } from "@/components/ui/button";
+import { Field, Input, Textarea } from "@/components/ui/field";
+import { Dialog, DialogContent } from "@/components/ui/overlay";
+import { Select } from "@/components/ui/select";
 import { LoadMeter } from "@/features/overview/OverviewPage";
 import { SEGMENTS } from "@/lib/config";
 import { formatDate, formatRelative } from "@/lib/datetime";
+import type { Operator } from "@/types/domain";
 
-/** Doer and staff directory with status (PRD 11.1 People). */
+/** Doer and staff directory with QQD appointment and revocation (PRD 11.1 People). */
 export default function PeoplePage() {
+  const me = useMe();
   const [tab, setTab] = useState<"staff" | "doers">("staff");
+  const [appointOpen, setAppointOpen] = useState(false);
+  const [fullName, setFullName] = useState("");
+  const [email, setEmail] = useState("");
+  const [segment, setSegment] = useState<"supervisor" | "support">("supervisor");
+  const [appointReason, setAppointReason] = useState("");
+  const [revokeTarget, setRevokeTarget] = useState<Operator | null>(null);
+  const [revokeReason, setRevokeReason] = useState("");
+
   const operators = useOperators();
   const doers = useDoers();
+
+  const appoint = useAction(
+    () => api.appointOperator({ full_name: fullName, email, segment, reason: appointReason }, me.id),
+    {
+      success: "Staff member appointed.",
+      onSuccess: () => {
+        setAppointOpen(false);
+        setFullName("");
+        setEmail("");
+        setAppointReason("");
+      },
+    },
+  );
+
+  const revoke = useAction(
+    () => {
+      if (!revokeTarget) throw new Error("Choose a staff member.");
+      return api.revokeOperator(revokeTarget.id, revokeReason, me.id);
+    },
+    {
+      success: "Staff access revoked.",
+      onSuccess: () => {
+        setRevokeTarget(null);
+        setRevokeReason("");
+      },
+    },
+  );
+
   return (
     <>
-      <PageHeader title="People" sub="QQD and Admin roles are set in AdminX." />
+      <PageHeader
+        title="People"
+        sub="QQD appoints Supervisors and Support here. QQD and Admin roles are set in AdminX."
+        actions={
+          me.segment === "qqd" ? (
+            <Button variant="primary" size="sm" onClick={() => setAppointOpen(true)}>
+              <UserPlus /> Appoint staff
+            </Button>
+          ) : null
+        }
+      />
       <Segmented className="mb-4" aria-label="Directory" value={tab} onChange={setTab} options={[{ value: "staff", label: "Staff", count: operators.data?.length }, { value: "doers", label: "Doers", count: doers.data?.length }]} />
       <Panel padded={false}>
         {tab === "staff" ? (
@@ -33,6 +87,21 @@ export default function PeoplePage() {
               { key: "r", header: "Rating", width: "90px", cell: (o) => (o.average_rating ? <span className="flex items-center gap-1 font-semibold"><Star className="h-3.5 w-3.5 fill-warning-dot text-warning-dot" />{o.average_rating.toFixed(1)}</span> : <span className="text-ink-3">N/A</span>) },
               { key: "d", header: "Duty", width: "100px", cell: (o) => <Pill tone={o.on_duty ? "success" : "neutral"}>{o.on_duty ? "On duty" : "Off"}</Pill> },
               { key: "j", header: "Joined", width: "120px", cell: (o) => <span className="text-xs text-ink-muted">{formatDate(o.joined_at)}</span> },
+              ...(me.segment === "qqd"
+                ? [
+                    {
+                      key: "act",
+                      header: "",
+                      width: "90px",
+                      cell: (o: Operator) =>
+                        o.segment === "supervisor" || o.segment === "support" ? (
+                          <Button size="xs" variant="ghost" onClick={() => setRevokeTarget(o)}>
+                            Revoke
+                          </Button>
+                        ) : null,
+                    },
+                  ]
+                : []),
             ]}
           />
         ) : (
@@ -54,6 +123,75 @@ export default function PeoplePage() {
           />
         )}
       </Panel>
+
+      <Dialog open={appointOpen} onOpenChange={setAppointOpen}>
+        <DialogContent
+          title="Appoint staff"
+          description="Only Supervisors and Support can be appointed here. Cross-surface emails are rejected."
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setAppointOpen(false)}>Cancel</Button>
+              <Button
+                variant="primary"
+                loading={appoint.isPending}
+                disabled={fullName.trim().length < 2 || !email.includes("@") || appointReason.trim().length < 5}
+                onClick={() => appoint.mutate(undefined)}
+              >
+                Appoint
+              </Button>
+            </>
+          }
+        >
+          <div className="space-y-3">
+            <Field label="Full name" required>
+              {({ id }) => <Input id={id} value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />}
+            </Field>
+            <Field label="Work email" required>
+              {({ id }) => <Input id={id} type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="name@assignx.in" />}
+            </Field>
+            <Field label="Segment" required>
+              {({ id }) => (
+                <Select
+                  id={id}
+                  value={segment}
+                  onChange={setSegment}
+                  options={[
+                    { value: "supervisor", label: "Supervisor" },
+                    { value: "support", label: "Support" },
+                  ]}
+                />
+              )}
+            </Field>
+            <Field label="Reason" required>
+              {({ id }) => <Textarea id={id} rows={2} value={appointReason} onChange={(e) => setAppointReason(e.target.value)} />}
+            </Field>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={Boolean(revokeTarget)} onOpenChange={(v) => !v && setRevokeTarget(null)}>
+        <DialogContent
+          title={`Revoke ${revokeTarget?.full_name ?? "staff"}`}
+          description="Revoking removes portal access immediately and logs an audit entry."
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setRevokeTarget(null)}>Cancel</Button>
+              <Button
+                variant="danger"
+                loading={revoke.isPending}
+                disabled={revokeReason.trim().length < 5}
+                onClick={() => revoke.mutate(undefined)}
+              >
+                Revoke access
+              </Button>
+            </>
+          }
+        >
+          <Field label="Reason" required>
+            {({ id }) => <Textarea id={id} rows={3} value={revokeReason} onChange={(e) => setRevokeReason(e.target.value)} autoFocus />}
+          </Field>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
