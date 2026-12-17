@@ -53,14 +53,14 @@ function VerificationCard({ v }: { v: VerificationCase }) {
   const [sup, setSup] = useState<string | null>(supervisors.find((s) => s.categories.some((c) => v.fields.includes(c)))?.id ?? null);
   const save = useAction(() => api.recordDocumentCheck(v.id, { documents: docs, payout_name_matches: payoutOk }, me.id), { success: "Document check saved." });
   const assign = useAction(async () => {
-    await api.recordDocumentCheck(v.id, { documents: docs, payout_name_matches: payoutOk }, me.id);
-    return api.assignOnboarding(v.id, sup ?? "", me.id);
+    // One call: the document check and the supervisor for the identity call (PRT-014).
+    return api.assignOnboarding(v.id, sup ?? "", me.id, { documents: docs, payout_name_matches: payoutOk });
   }, { success: "Assigned for onboarding." });
   const editable = v.stage === "document_check" || v.stage === "awaiting_supervisor";
   const [rejectOpen, setRejectOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
-  const reject = useAction(() => api.decideVerification(v.id, false, reason, me.id), { success: "Rejected. The doer sees your reason and can upload again.", onSuccess: () => setRejectOpen(false) });
+  const reject = useAction(() => api.decideVerification(v.id, false, reason, me.id, v.stage), { success: "Rejected. The doer sees your reason and can upload again.", onSuccess: () => setRejectOpen(false) });
 
   return (
     <section className="rounded-2xl border border-line-card bg-surface p-5 shadow-soft-sm">
@@ -95,7 +95,7 @@ function VerificationCard({ v }: { v: VerificationCase }) {
                       `Account holder name: ${v.full_name}`,
                       `Declared name on card: ${v.declared_name}`,
                       `Payout method: ${v.payout_method ?? "Not set"}`,
-                      "Access: Temporary scoped viewer. Raw file purged 30 days after verification (BR-024).",
+                      "Access: Temporary scoped viewer. Raw file purged 30 days after verification.",
                     ],
                   })
                 }
@@ -116,7 +116,9 @@ function VerificationCard({ v }: { v: VerificationCase }) {
         <div className="mt-4 flex flex-wrap items-center gap-2">
           <Select className="w-full sm:w-56" aria-label="Onboarding supervisor" value={sup} onChange={setSup} placeholder="Onboarding supervisor" options={supervisors.map((s) => ({ value: s.id, label: s.full_name, hint: s.categories.join(", ") }))} />
           <Button variant="primary" disabled={!sup || docs.some((d) => !d.legible || !d.name_matches) || !payoutOk} loading={assign.isPending} onClick={() => assign.mutate(undefined)}>Assign for onboarding</Button>
-          <Button variant="ghost" loading={save.isPending} onClick={() => save.mutate(undefined)}>Save check</Button>
+          {api.isLiveCallAvailable("recordDocumentCheck") ? (
+            <Button variant="ghost" loading={save.isPending} onClick={() => save.mutate(undefined)}>Save check</Button>
+          ) : null}
           <Button variant="danger-soft" className="sm:ml-auto" onClick={() => setRejectOpen(true)}>Reject</Button>
         </div>
       ) : v.stage === "supervisor_call" ? (

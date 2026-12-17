@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Check, Eye, EyeOff, Lock, Paperclip, SendHorizontal, ShieldAlert, Trash2, WifiOff } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Channel, Message, Project } from "@/types/domain";
-import { EMPTY, useAction, useMessages, useTickets } from "@/api/hooks";
+import { EMPTY, useAction, useMessagePages, useTickets } from "@/api/hooks";
+import { flattenMessagePages } from "@/api/message-pages";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
-import { CATEGORIES, chatPostBlockReason, CLIENT_LABEL, MESSAGE_MAX, SLA } from "@/lib/config";
+import { CATEGORIES, chatPostBlockReason, CLIENT_LABEL, HELD_REASON_LABEL, MESSAGE_MAX, SLA } from "@/lib/config";
 import { formatDateTime, formatTime } from "@/lib/datetime";
 import { rememberSessionFile } from "@/lib/attachment-files";
 import { AttachmentPreviewDialog, type PreviewTarget } from "@/components/portal/AttachmentPreviewDialog";
@@ -17,9 +18,9 @@ import { toast } from "sonner";
 import { CHAT_POLICY, checkUpload, cleanText, createRateLimiter } from "@/lib/input-safety";
 import { useThreadRealtime } from "@/lib/realtime";
 
-const HELD_REASON = { contact_details: "Contact details", identity_reveal: "Identity reveal" } as const;
-const PAGE_SIZE = 50;
 const VIRTUALIZE_THRESHOLD = 200;
+/** Scrolling within this many pixels of the top loads the next older page (PRD 13.6). */
+const LOAD_EARLIER_EDGE_PX = 48;
 const VIRTUAL_ROW_PX = 88;
 const VIRTUAL_OVERSCAN = 18;
 
@@ -42,21 +43,24 @@ const sendLimiter = createRateLimiter(20, 60_000);
  */
 export function ChatThread({ project, channel, className }: { project: Project; channel: Channel; className?: string }) {
   const me = useMe();
-  const { data, isLoading, error, refetch } = useMessages(project.id, channel);
+  const { data, isLoading, error, refetch, fetchNextPage, hasNextPage, isFetchingNextPage } = useMessagePages(project.id, channel);
   const tickets = useTickets({ enabled: me.segment === "support" });
   useThreadRealtime(project.id);
   const threadKey = `${project.id}:${channel}`;
   const listRef = useRef<HTMLDivElement>(null);
-  const loadingOlderRef = useRef(false);
+  const loadEarlierRef = useRef<HTMLButtonElement>(null);
+  /** Scroll position saved before an older page loads, so the view does not jump. */
+  const scrollAnchorRef = useRef<{ height: number; top: number; refocus: boolean } | null>(null);
+  /** Last message id already seen, so only new incoming messages are announced. */
+  const announcedRef = useRef<{ key: string; lastId: string | undefined } | null>(null);
+  const [announcement, setAnnouncement] = useState("");
   const flushingRef = useRef(false);
   const [draft, setDraft] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
-  const [pageState, setPageState] = useState({ key: threadKey, limit: PAGE_SIZE });
   const [online, setOnline] = useState(() => (typeof navigator === "undefined" ? true : navigator.onLine));
   const [offlineQueue, setOfflineQueue] = useState<QueuedMessage[]>([]);
   const [vRange, setVRange] = useState({ start: 0, end: 80 });
-  const visibleLimit = pageState.key === threadKey ? pageState.limit : PAGE_SIZE;
 
   const readOnly = project.status === "completed" || project.status === "cancelled";
   // PRD 13.1 & 4.3 posting rules; external server flags may only tighten, never loosen.
@@ -139,21 +143,50 @@ export function ChatThread({ project, channel, className }: { project: Project; 
     };
   }, [flushOfflineQueue]);
 
-  const allMessages = data ?? EMPTY;
-  const startOffset = Math.max(0, allMessages.length - visibleLimit);
-  const messages = useMemo(() => allMessages.slice(startOffset), [allMessages, startOffset]);
-  const hasEarlier = startOffset > 0;
+  const messages = useMemo<Message[]>(() => (data ? flattenMessagePages(data) : EMPTY), [data]);
+  const hasEarlier = Boolean(hasNextPage);
   const virtualized = messages.length > VIRTUALIZE_THRESHOLD;
+  const firstId = messages[0]?.id;
   const lastId = messages[messages.length - 1]?.id;
 
+  /** SP-22: fetch the next older page from the server with the backend's cursor. */
+  const loadEarlier = useCallback(() => {
+    if (!hasNextPage || isFetchingNextPage) return;
+    const el = listRef.current;
+    if (el) scrollAnchorRef.current = { height: el.scrollHeight, top: el.scrollTop, refocus: document.activeElement === loadEarlierRef.current };
+    void fetchNextPage();
+  }, [fetchNextPage, hasNextPage, isFetchingNextPage]);
+
+  // Older messages were prepended: keep the same message under the reader's eyes.
+  useLayoutEffect(() => {
+    const anchor = scrollAnchorRef.current;
+    const el = listRef.current;
+    if (!anchor || !el || isFetchingNextPage) return;
+    scrollAnchorRef.current = null;
+    el.scrollTop = anchor.top + (el.scrollHeight - anchor.height);
+    // The button goes away on the last page; keep keyboard focus inside the thread.
+    if (anchor.refocus && document.activeElement !== loadEarlierRef.current) (loadEarlierRef.current ?? el).focus({ preventScroll: true });
+  }, [firstId, isFetchingNextPage]);
+
   useEffect(() => {
-    if (loadingOlderRef.current) {
-      loadingOlderRef.current = false;
-      return;
-    }
+    if (scrollAnchorRef.current) return;
     const el = listRef.current;
     if (el) el.scrollTop = el.scrollHeight;
   }, [lastId, threadKey]);
+
+  // Announce only messages that arrive at the bottom after the thread loaded, never older
+  // pages and never the operator's own sends.
+  useEffect(() => {
+    const seen = announcedRef.current;
+    announcedRef.current = { key: threadKey, lastId };
+    if (!seen || seen.key !== threadKey || !seen.lastId || seen.lastId === lastId) return;
+    const idx = messages.findIndex((m) => m.id === seen.lastId);
+    const incoming = (idx >= 0 ? messages.slice(idx + 1) : []).filter((m) => m.sender_id !== me.id);
+    const newest = incoming[incoming.length - 1];
+    if (!newest) return;
+    const text = newest.sender_role === "system" ? newest.body : `New message from ${newest.sender_label}: ${newest.body}`;
+    setAnnouncement(incoming.length > 1 ? `${incoming.length} new messages. ${text}` : text);
+  }, [lastId, threadKey, messages, me.id]);
 
   const grouped = useMemo(() => groupByDay(messages), [messages]);
   const flatRows = useMemo<FlatRow[]>(() => {
@@ -167,13 +200,16 @@ export function ChatThread({ project, channel, className }: { project: Project; 
   }, [grouped, virtualized]);
 
   const handleScroll = useCallback(() => {
-    if (!virtualized || !listRef.current) return;
+    if (!listRef.current) return;
     const { scrollTop, clientHeight } = listRef.current;
+    // PRD 13.6: upward scroll to the top loads the next 50.
+    if (scrollTop <= LOAD_EARLIER_EDGE_PX && hasNextPage && !isFetchingNextPage && !scrollAnchorRef.current) loadEarlier();
+    if (!virtualized) return;
     const start = Math.max(0, Math.floor(scrollTop / VIRTUAL_ROW_PX) - VIRTUAL_OVERSCAN);
     const visibleRows = Math.max(12, Math.ceil(clientHeight / VIRTUAL_ROW_PX) + VIRTUAL_OVERSCAN * 2);
     const end = Math.min(flatRows.length, start + visibleRows);
     setVRange((prev) => (prev.start === start && prev.end === end ? prev : { start, end }));
-  }, [flatRows.length, virtualized]);
+  }, [flatRows.length, virtualized, hasNextPage, isFetchingNextPage, loadEarlier]);
 
   const isClient = channel === "client";
 
@@ -192,7 +228,19 @@ export function ChatThread({ project, channel, className }: { project: Project; 
         )}
       </div>
 
-      <div ref={listRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto bg-surface-2/60 px-4 py-3" aria-live="polite" aria-relevant="additions">
+      <p className="sr-only" role="status" aria-live="polite" aria-atomic="true">
+        {announcement}
+      </p>
+      <div
+        ref={listRef}
+        onScroll={handleScroll}
+        tabIndex={-1}
+        role="log"
+        aria-live="off"
+        aria-label={isClient ? "Client chat messages" : "Doer chat messages"}
+        aria-busy={isFetchingNextPage || undefined}
+        className="min-h-0 flex-1 overflow-y-auto bg-surface-2/60 px-4 py-3 focus:outline-none"
+      >
         {error ? (
           <ErrorState error={error} onRetry={() => void refetch()} />
         ) : isLoading ? (
@@ -203,15 +251,8 @@ export function ChatThread({ project, channel, className }: { project: Project; 
           <>
             {hasEarlier ? (
               <div className="mb-3 flex justify-center">
-                <Button
-                  size="xs"
-                  variant="outline"
-                  onClick={() => {
-                    loadingOlderRef.current = true;
-                    setPageState({ key: threadKey, limit: visibleLimit + PAGE_SIZE });
-                  }}
-                >
-                  Load earlier messages ({Math.min(PAGE_SIZE, startOffset)} of {startOffset} older)
+                <Button ref={loadEarlierRef} size="xs" variant="outline" aria-busy={isFetchingNextPage || undefined} onClick={loadEarlier}>
+                  {isFetchingNextPage ? "Loading earlier messages" : "Load earlier messages"}
                 </Button>
               </div>
             ) : null}
@@ -444,7 +485,7 @@ function MessageRow({
           <div className="mt-1.5 rounded-lg border border-warning-dot/40 bg-surface p-2.5 shadow-soft-sm">
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-3.5 w-3.5 text-warning-ink" aria-hidden="true" />
-              <span className="text-[12px] font-bold text-warning-ink">On hold: {m.held_reason ? HELD_REASON[m.held_reason] : "Review"}</span>
+              <span className="text-[12px] font-bold text-warning-ink">On hold: {m.held_reason ? HELD_REASON_LABEL[m.held_reason] : "Review"}</span>
               <SlaClock since={m.created_at} target={SLA.moderation.target} escalate={SLA.moderation.escalate} className="ml-auto" />
             </div>
             {m.screen_note ? <p className="mt-1 text-[12px] text-ink-muted">{m.screen_note}</p> : null}

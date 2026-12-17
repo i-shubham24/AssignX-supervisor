@@ -29,9 +29,30 @@ export function revenueSplit(quoteInr: Minor): RevenueSplit {
   return { doer, supervisor, platform: quoteInr - doer - supervisor };
 }
 
+/**
+ * Paid change requests (PRD 9.4) are separate sub-orders, each split 33 / 33 / 34 on its own.
+ * Returns the split of the original quote plus every paid change, never mixing the two amounts.
+ */
+export function projectSplit(p: Pick<Project, "quote_amount_inr" | "change_requests">): RevenueSplit {
+  const base = revenueSplit(p.quote_amount_inr ?? 0);
+  for (const cr of p.change_requests ?? []) {
+    if (cr.status !== "paid" || !cr.quote_amount_inr) continue;
+    const s = revenueSplit(cr.quote_amount_inr);
+    base.doer += s.doer;
+    base.supervisor += s.supervisor;
+    base.platform += s.platform;
+  }
+  return base;
+}
+
+/** INR received for paid change requests, on top of the original quote. */
+export function paidChangeInr(p: Pick<Project, "change_requests">): Minor {
+  return (p.change_requests ?? []).reduce((sum, cr) => sum + (cr.status === "paid" ? cr.quote_amount_inr ?? 0 : 0), 0);
+}
+
 /** What can still be offered to doers: the doer pool minus open offers and working doers. */
-export function doerPoolLeft(p: Pick<Project, "quote_amount_inr" | "doers">): Minor {
-  const pool = revenueSplit(p.quote_amount_inr ?? 0).doer;
+export function doerPoolLeft(p: Pick<Project, "quote_amount_inr" | "doers" | "change_requests">): Minor {
+  const pool = projectSplit(p).doer;
   const used = p.doers.filter((d) => d.status === "offered" || isWorkingDoer(d)).reduce((sum, d) => sum + d.payout_amount_inr, 0);
   return Math.max(0, pool - used);
 }
@@ -42,12 +63,16 @@ export function doerPoolLeft(p: Pick<Project, "quote_amount_inr" | "doers">): Mi
  * 34% the quote composer shows; it only drops further if doer payouts ever exceed the share.
  * Open offers are excluded unless asked for, because an offer is not a cost until accepted.
  */
-export function projectMargin(p: Pick<Project, "quote_amount_inr" | "credits_applied_inr" | "doers">, opts: { includeOffers?: boolean } = {}): Minor | null {
+export function projectMargin(
+  p: Pick<Project, "quote_amount_inr" | "credits_applied_inr" | "doers" | "change_requests">,
+  opts: { includeOffers?: boolean } = {},
+): Minor | null {
   if (p.quote_amount_inr === null) return null;
-  const split = revenueSplit(p.quote_amount_inr);
+  const split = projectSplit(p);
+  const received = p.quote_amount_inr + paidChangeInr(p);
   const lines = p.doers.filter((d) => isWorkingDoer(d) || (opts.includeOffers && d.status === "offered"));
   const payouts = lines.reduce((sum, d) => sum + effectivePayout(d), 0);
-  return p.quote_amount_inr - p.credits_applied_inr - split.supervisor - Math.max(payouts, split.doer);
+  return received - p.credits_applied_inr - split.supervisor - Math.max(payouts, split.doer);
 }
 
 export function reserveFor(margin: Minor | null): Minor {

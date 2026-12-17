@@ -106,6 +106,8 @@ export interface ProjectDoer {
   required_module_id: string | null;
   /** Anonymous company workspace login for this doer on this project (PRD 11.2). */
   workspace_identity: string | null;
+  /** Live mode: the PRT-006 workspace identity id behind that login (`wi_...`). */
+  workspace_identity_id?: string | null;
 }
 
 export type PayoutStatus = "queued" | "executing" | "paid" | "failed" | "withheld";
@@ -164,6 +166,13 @@ export interface Project {
   code: string;
   client: ClientSummary;
   category: CategorySlug;
+  /**
+   * The category slug exactly as the backend sent it (for example `writing-content` or a
+   * slug added in config after this release). `category` is the nearest known slug.
+   */
+  category_raw?: string | null;
+  /** True when the raw category is out of scope (academic or cyber security, PRD 3.2, BR-038). */
+  out_of_scope?: boolean;
   title: string;
   description: string;
   category_answers: CategoryAnswer[];
@@ -178,6 +187,8 @@ export interface Project {
   delivery_duration_hours: number | null;
   quote_expires_at: string | null;
   quote_sent_at: string | null;
+  /** QT-001 `quoteVersion`: sent back as `expectedVersion` so two quoters cannot collide. */
+  quote_version?: number;
   credits_applied_inr: Minor;
 
   /** INTERNAL. Expected doer payout recorded at quote time. */
@@ -207,6 +218,8 @@ export interface Project {
   cancelled_at: string | null;
   cancellation_reason: CancellationReason | null;
   out_of_scope_reason?: string | null;
+  /** Set when an unpaid quote is sent back to the quote queue. `created_at` never changes (BR-031). */
+  requeued_at?: string | null;
   created_at: string;
   updated_at: string;
 
@@ -220,6 +233,11 @@ export interface Project {
   doer_ratings?: DoerRating[];
   /** True when the client requested a 4th+ paid change awaiting a QQD quote. */
   paid_revision_pending?: boolean;
+  /**
+   * Paid change requests beyond the free revisions (PRD 9.4). Each is its own priced
+   * sub-order with its own payment and split; the original quote never changes (PRJ-006).
+   */
+  change_requests?: ChangeRequest[];
   /** Invoice and payment identifiers for billing & chargeback defense (PRD 14.6, 17.4). */
   invoice_number?: string | null;
   razorpay_payment_id?: string | null;
@@ -249,6 +267,21 @@ export interface Project {
   chat_only?: boolean;
   /** What the backend says this person may post, per channel (from the same chat endpoint). */
   chat_can_send?: { client: boolean; internal: boolean };
+}
+
+export interface ChangeRequest {
+  id: string;
+  details: string;
+  status: "awaiting_quote" | "quoted" | "paid" | "cancelled";
+  quote_amount: Minor | null;
+  quote_currency: Currency;
+  quote_amount_inr: Minor | null;
+  delivery_duration_hours: number | null;
+  quote_note: string | null;
+  quote_set_by: string | null;
+  quoted_at: string | null;
+  paid_at: string | null;
+  created_at: string;
 }
 
 export interface Flag {
@@ -286,7 +319,8 @@ export interface Attachment {
 export type Channel = "client" | "internal";
 export type SenderRole = "client" | "coordinator" | "expert" | "support" | "system";
 export type MessageState = "delivered" | "held" | "approved" | "removed";
-export type HeldReason = "contact_details" | "identity_reveal";
+/** Backend `HeldReason`, lowercased by the chat serializer (screening fails closed, PRD 13.4). */
+export type HeldReason = "contact_details" | "identity_reveal" | "screening_unavailable";
 
 export interface Message {
   id: string;
@@ -308,9 +342,24 @@ export interface Message {
   attachments: Attachment[];
 }
 
+/**
+ * One page of chat history (PRD 13.6, SP-22), the shape of `GET /projects/:id/messages`.
+ * Messages run oldest first. `nextCursor` is the id to send as `before` for the next older
+ * page; it is null when `hasMore` is false.
+ */
+export interface MessagePage {
+  messages: Message[];
+  hasMore: boolean;
+  nextCursor: string | null;
+}
+
 export interface HeldItem {
   message: Message;
-  project: Pick<Project, "id" | "code" | "title" | "category" | "status">;
+  /**
+   * Status is optional: the live held queue (`GET /portal/messages/held`) selects only
+   * id, projectCode, title and category for each project (chat.service.ts getHeldQueue).
+   */
+  project: Pick<Project, "id" | "code" | "title" | "category"> & { status?: ProjectStatus | null };
   /** The five messages before it, for context. */
   context: Message[];
 }
@@ -445,11 +494,12 @@ export interface AttentionRefund {
 export interface PayoutAttention {
   payouts: AttentionPayout[];
   refunds: AttentionRefund[];
+  /** Null in live mode until a reserve read is planned for QQD (PO-003 is an admin route). */
   reserves: {
     held_inr: Minor;
     released_inr: Minor;
     next_release_at: string | null;
-  };
+  } | null;
 }
 
 export interface RefundRequest {

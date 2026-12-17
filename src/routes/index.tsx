@@ -72,6 +72,8 @@ export const router = createBrowserRouter([
             children: [
               { path: "doers", element: <DoersPage /> },
               { path: "doers/:id", element: <DoerProfilePage /> },
+              // QQD shares quality check and delivery with the assigned supervisor (PRD 4.2).
+              { path: "qc/:id", element: <QcReviewPage /> },
             ],
           },
           {
@@ -80,7 +82,6 @@ export const router = createBrowserRouter([
               { path: "active", element: <ActivePage /> },
               { path: "sourcing", element: <SourcingPage /> },
               { path: "qc", element: <QcQueuePage /> },
-              { path: "qc/:id", element: <QcReviewPage /> },
               { path: "onboarding", element: <OnboardingPage /> },
               { path: "performance", element: <PerformancePage /> },
             ],

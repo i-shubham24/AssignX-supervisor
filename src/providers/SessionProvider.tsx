@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useState } from "reac
 import type { Operator, Segment } from "@/types/domain";
 import { loadDemoSeed } from "@/demo/load";
 import { env } from "@/lib/env";
-import { configureCategories } from "@/lib/config";
+import { configureCategories, type ConfigCategoryEntry } from "@/lib/config";
 import {
   clearRestTokens,
   extractRestUser,
@@ -96,18 +96,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (env.demoMode || env.configError) return;
     void hydrateLive();
-    // Hydrate PRD category catalogue from AdminX config when available (SP-22).
+    // PRD 3.3 / SUB-001: the category catalogue comes from config, so a new category needs
+    // no frontend release. `GET /config/categories` is public and cacheable.
     void fetch(resolvePortalUrl("/api/config/categories"), {
       headers: { Accept: "application/json" },
       credentials: "include",
     })
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { categories?: Array<{ slug: string; label?: string; short?: string; expert?: string }> } | null) => {
-        if (data?.categories && Array.isArray(data.categories)) {
-          configureCategories(
-            data.categories as Array<{ slug: Parameters<typeof configureCategories>[0][number]["slug"]; label?: string; short?: string; expert?: string }>,
-          );
-        }
+      .then((data: unknown) => {
+        const list = data && typeof data === "object" ? (data as { categories?: unknown }).categories : null;
+        if (Array.isArray(list)) configureCategories(list as ConfigCategoryEntry[]);
       })
       .catch(() => undefined);
   }, [hydrateLive]);
@@ -167,19 +165,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const clean = code.replace(/\s+/g, "");
     if (!/^\d{6}$/.test(clean)) return false;
     if (env.demoMode) return clean === "123456";
-    try {
-      const res = await fetch(resolvePortalUrl("/api/auth/2fa/step-up"), {
-        method: "POST",
-        headers: buildPortalHeaders(undefined, false, "POST"),
-        credentials: "include",
-        body: JSON.stringify({ code: clean }),
-      });
-      if (!res.ok) return false;
-      const data = (await res.json().catch(() => ({}))) as { verified?: boolean };
-      return Boolean(data.verified);
-    } catch {
-      return false;
-    }
+    // No payout step-up endpoint exists yet (PO-001 ask), so live mode never claims a pass
+    // and never calls a made-up route. Payout buttons are off in live mode until it exists.
+    return false;
   }, []);
 
   const value = useMemo(

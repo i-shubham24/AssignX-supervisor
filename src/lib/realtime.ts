@@ -4,6 +4,8 @@ import { io, type Socket } from "socket.io-client";
 import { env } from "./env";
 import { getRestAccessToken } from "./rest-auth";
 import { refreshRestSession } from "@/api/client";
+import { mapRestSocketMessage } from "@/api/rest-adapter";
+import { markRemovedInPages, upsertMessageInPages, type MessagePages } from "@/api/message-pages";
 
 /**
  * Real-time client for NestJS `assignX-backend` Socket.IO `/chat` gateway.
@@ -31,10 +33,33 @@ function socketUrl(): string {
   return env.socketOrigin ? `${env.socketOrigin}/chat` : "/chat";
 }
 
-function invalidateChatEvent(qc: QueryClient, payload: ChatEventPayload | undefined, includeHeld = false): void {
+/**
+ * SP-22: upserts a full message payload into the open thread's paged cache, de-duplicated by
+ * id, so a live message never reloads every older page. Returns false when the payload is not
+ * a full message or the thread is not loaded, and the caller refetches instead.
+ */
+export function applyChatEvent(qc: QueryClient, event: "message:new" | "message:updated" | "message:removed", payload: unknown): boolean {
+  const p = payload as ChatEventPayload | undefined;
+  if (!p?.projectId || (p.channel !== "client" && p.channel !== "internal")) return false;
+  const key = ["portal", "messages", p.projectId, p.channel] as const;
+  if (!qc.getQueryData<MessagePages>(key)) return false;
+  if (event === "message:removed") {
+    if (!p.id) return false;
+    qc.setQueryData<MessagePages>(key, (old) => markRemovedInPages(old, p.id!));
+    return true;
+  }
+  const msg = mapRestSocketMessage(payload);
+  if (!msg) return false;
+  qc.setQueryData<MessagePages>(key, (old) => upsertMessageInPages(old, msg));
+  return true;
+}
+
+function invalidateChatEvent(qc: QueryClient, payload: ChatEventPayload | undefined, includeHeld = false, messagesMerged = false): void {
   const projectId = payload?.projectId;
   const channel = payload?.channel;
-  if (projectId && channel) {
+  if (messagesMerged) {
+    // The thread cache already holds the change; only the counts and queues refresh.
+  } else if (projectId && channel) {
     void qc.invalidateQueries({ queryKey: ["portal", "messages", projectId, channel] });
   } else if (projectId) {
     void qc.invalidateQueries({ queryKey: ["portal", "messages", projectId] });
@@ -72,17 +97,12 @@ function attachSocketListeners(socket: Socket): void {
     }
   });
 
-  socket.on("message:new", (payload: ChatEventPayload) => {
-    if (attachedClient) invalidateChatEvent(attachedClient, payload);
-  });
-
-  socket.on("message:updated", (payload: ChatEventPayload) => {
-    if (attachedClient) invalidateChatEvent(attachedClient, payload);
-  });
-
-  socket.on("message:removed", (payload: ChatEventPayload) => {
-    if (attachedClient) invalidateChatEvent(attachedClient, payload);
-  });
+  for (const event of ["message:new", "message:updated", "message:removed"] as const) {
+    socket.on(event, (payload: ChatEventPayload) => {
+      if (!attachedClient) return;
+      invalidateChatEvent(attachedClient, payload, false, applyChatEvent(attachedClient, event, payload));
+    });
+  }
 
   socket.on("moderation:held", (payload: ChatEventPayload) => {
     if (attachedClient) invalidateChatEvent(attachedClient, payload, true);

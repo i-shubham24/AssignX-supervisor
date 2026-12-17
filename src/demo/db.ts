@@ -10,6 +10,7 @@
  */
 import * as seed from "./seed";
 import type {
+  ChangeRequest,
   ActivityEvent,
   Attachment,
   AuditLogEntry,
@@ -22,6 +23,7 @@ import type {
   Flag,
   HeldItem,
   Message,
+  MessagePage,
   Operator,
   PayoutAttention,
   Project,
@@ -49,7 +51,7 @@ import {
   QUOTE_CURRENCY,
   MESSAGE_MAX,
   OPEN_POOL_AFTER_FAILED_OFFERS,
-  QC_CHECKLISTS,
+  qcChecklistFor,
   QUOTE_NOTE_MAX,
   SLA,
   TDS_RATE_PERCENT,
@@ -63,7 +65,7 @@ import { HOUR } from "@/lib/datetime";
 import { portalError } from "@/lib/user-error";
 import { cleanText } from "@/lib/input-safety";
 import { checkWorkspaceUrl } from "@/lib/safe-url";
-import { computeRefundBreakdown, doerPoolLeft, effectivePayout, isWorkingDoer, projectMargin, reserveFor, revenueSplit } from "@/lib/margin";
+import { computeRefundBreakdown, doerPoolLeft, effectivePayout, isWorkingDoer, projectMargin, projectSplit, reserveFor, revenueSplit } from "@/lib/margin";
 import { stalledReason } from "@/features/projects/queues";
 
 /* ------------------------------------------------------------------ */
@@ -310,7 +312,7 @@ function sweepSlaEscalations() {
   };
 
   for (const p of state.projects) {
-    if (p.status === "awaiting_quote" && now - new Date(p.created_at).getTime() > SLA.quote.escalate) {
+    if (p.status === "awaiting_quote" && now - new Date(p.requeued_at ?? p.created_at).getTime() > SLA.quote.escalate) {
       fire(`sla-quote-${p.id}`, "qqd", "Quote SLA escalation", `${p.code} passed 45 min waiting for quote (${leadLabel}).`, `/quotes/${p.id}`, "danger");
     }
     if (p.status === "in_progress" && p.paid_at && !p.supervisor_id && now - new Date(p.paid_at).getTime() > SLA.assignment.escalate) {
@@ -374,6 +376,30 @@ export const isActiveDoer = (pd: ProjectDoer) => pd.status === "accepted" || pd.
 /* Reads                                                               */
 /* ------------------------------------------------------------------ */
 
+function disbursementItems(): DisbursementItem[] {
+  sweepReserves();
+  const items: DisbursementItem[] = [];
+  for (const p of state.projects) {
+    if (p.status !== "completed" && !(p.status === "delivered" && p.payout_released_at)) continue;
+    const lines = p.doers.filter(isActiveDoer).map((pd) => line(pd));
+    const supLine = supervisorLine(p);
+    const allDoersDone = lines.every((l) => l.status === "paid" || l.status === "withheld");
+    const supDone = !supLine || supLine.status === "paid";
+    if (allDoersDone && supDone && p.payout_released_at && p.status === "completed" && p.approved_at && Date.now() - new Date(p.approved_at).getTime() > 2 * 24 * HOUR) continue;
+    const margin = projectMargin(p) ?? 0;
+    items.push({
+      project: { id: p.id, code: p.code, title: p.title, category: p.category, quote_amount: p.quote_amount, quote_currency: p.quote_currency, quote_amount_inr: p.quote_amount_inr, credits_applied_inr: p.credits_applied_inr },
+      trigger: p.status === "completed" ? "client_approved" : "silent_release",
+      triggered_at: (p.status === "completed" ? p.approved_at : p.payout_released_at) ?? p.updated_at,
+      lines,
+      supervisor_line: supLine,
+      margin_inr: margin,
+      reserve_inr: reserveFor(margin),
+    });
+  }
+  return clone(items.sort((a, b) => a.triggered_at.localeCompare(b.triggered_at)));
+}
+
 export const read = {
   operators: () => {
     recountSupervisorLoad();
@@ -403,7 +429,7 @@ export const read = {
     refreshHeldCounts();
     sweepSlaEscalations();
     const now = Date.now();
-    const disbursements = read.disbursements();
+    const disbursements = disbursementItems();
     const unpaidIds = new Set(
       disbursements
         .filter((d) => d.lines.some((l) => l.status !== "paid" && l.status !== "withheld") || (d.supervisor_line && d.supervisor_line.status !== "paid"))
@@ -421,6 +447,24 @@ export const read = {
         .filter((m) => m.project_id === projectId && m.channel === channel)
         .sort((a, b) => a.created_at.localeCompare(b.created_at)),
     ),
+  /**
+   * Chat history in pages, paged the same way as the backend (chat.service getHistory):
+   * newest `limit` first, then older pages with `before` set to the previous `nextCursor`.
+   */
+  messagePage: (projectId: string, channel: Channel, before: string | null = null, limit = 50): MessagePage => {
+    const all = state.messages
+      .filter((m) => m.project_id === projectId && m.channel === channel)
+      .sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id));
+    let end = all.length;
+    if (before) {
+      end = all.findIndex((m) => m.id === before);
+      if (end < 0) throw portalError("That page of messages is no longer there. Reload the chat.");
+    }
+    const start = Math.max(0, end - limit);
+    const messages = clone(all.slice(start, end));
+    const hasMore = start > 0;
+    return { messages, hasMore, nextCursor: hasMore && messages.length ? messages[0]!.id : null };
+  },
   held: (): HeldItem[] => {
     const held = state.messages.filter((m) => m.state === "held").sort((a, b) => a.created_at.localeCompare(b.created_at));
     return clone(
@@ -441,14 +485,26 @@ export const read = {
   },
   doerProjects: (doerId: string, actorId: string) =>
     clone(state.projects.filter((p) => visibleTo(p, actorId) && p.doers.some((pd) => pd.doer_id === doerId && pd.status !== "declined" && pd.status !== "expired"))),
-  tickets: () => clone(state.tickets),
-  ticket: (id: string) => {
-    const t = state.tickets.find((x) => x.id === id);
-    if (!t) throw portalError("That ticket was not found.");
-    return clone(t);
+  /** Support and QQD see every ticket; a supervisor only tickets on their own projects. */
+  tickets: (actorId: string) => {
+    const op = assertSegment(actorId, "support", "qqd", "supervisor");
+    return clone(op.segment === "supervisor" ? state.tickets.filter((t) => t.project_id && state.projects.some((p) => p.id === t.project_id && p.supervisor_id === actorId)) : state.tickets);
   },
-  verification: () => clone(state.verification),
-  refunds: () => clone(state.refunds),
+  ticket: (id: string, actorId: string) => {
+    const t = read.tickets(actorId).find((x) => x.id === id);
+    if (!t) throw portalError("That ticket was not found.");
+    return t;
+  },
+  /** QQD sees every case; a supervisor only the identity calls assigned to them. */
+  verification: (actorId: string) => {
+    const op = assertSegment(actorId, "qqd", "supervisor");
+    return clone(op.segment === "supervisor" ? state.verification.filter((v) => v.assigned_supervisor_id === actorId) : state.verification);
+  },
+  /** QQD sees every refund; a supervisor only refunds on their own projects (to decide fault). */
+  refunds: (actorId: string) => {
+    const op = assertSegment(actorId, "qqd", "supervisor");
+    return clone(op.segment === "supervisor" ? state.refunds.filter((r) => state.projects.some((p) => p.id === r.project.id && p.supervisor_id === actorId)) : state.refunds);
+  },
   training: () => clone(state.training),
   trainingModule: (id: string) => {
     const m = state.training.find((x) => x.id === id);
@@ -468,39 +524,27 @@ export const read = {
     });
   },
   rateBands: () => clone(state.rateBands),
-  ledger: () => {
+  /** PRD 4.2 "View P&L": QQD partial, Admin full. Nobody else reads the ledger or audit log. */
+  ledger: (actorId: string) => {
+    assertSegment(actorId, "qqd");
     sweepReserves();
     return clone(state.ledger);
   },
-  audit: () => clone(state.audit),
+  audit: (actorId: string) => {
+    assertSegment(actorId, "qqd");
+    return clone(state.audit);
+  },
   activity: () => clone(state.activity.slice(0, 60)),
   notifications: (segment: Segment) => clone(state.notifications[segment]),
-  disbursements: (): DisbursementItem[] => {
-    sweepReserves();
-    const items: DisbursementItem[] = [];
-    for (const p of state.projects) {
-      if (p.status !== "completed" && !(p.status === "delivered" && p.payout_released_at)) continue;
-      const lines = p.doers.filter(isActiveDoer).map((pd) => line(pd));
-      const supLine = supervisorLine(p);
-      const allDoersDone = lines.every((l) => l.status === "paid" || l.status === "withheld");
-      const supDone = !supLine || supLine.status === "paid";
-      if (allDoersDone && supDone && p.payout_released_at && p.status === "completed" && p.approved_at && Date.now() - new Date(p.approved_at).getTime() > 2 * 24 * HOUR) continue;
-      const margin = projectMargin(p) ?? 0;
-      items.push({
-        project: { id: p.id, code: p.code, title: p.title, category: p.category, quote_amount: p.quote_amount, quote_currency: p.quote_currency, quote_amount_inr: p.quote_amount_inr, credits_applied_inr: p.credits_applied_inr },
-        trigger: p.status === "completed" ? "client_approved" : "silent_release",
-        triggered_at: (p.status === "completed" ? p.approved_at : p.payout_released_at) ?? p.updated_at,
-        lines,
-        supervisor_line: supLine,
-        margin_inr: margin,
-        reserve_inr: reserveFor(margin),
-      });
-    }
-    return clone(items.sort((a, b) => a.triggered_at.localeCompare(b.triggered_at)));
+  /** PRD 4.2: only QQD (and Admin) execute payouts. */
+  disbursements: (actorId: string): DisbursementItem[] => {
+    assertSegment(actorId, "qqd");
+    return disbursementItems();
   },
-  payoutAttention: (): PayoutAttention => {
+  payoutAttention: (actorId: string): PayoutAttention => {
+    assertSegment(actorId, "qqd");
     sweepReserves();
-    const items = read.disbursements();
+    const items = read.disbursements(actorId);
     const payouts: PayoutAttention["payouts"] = [];
     for (const item of items) {
       for (const l of item.lines) {
@@ -584,7 +628,7 @@ export const read = {
 
 function supervisorLine(p: Project): SupervisorDisbursementLine | null {
   if (!p.supervisor_id) return null;
-  const gross = revenueSplit(p.quote_amount_inr ?? 0).supervisor;
+  const gross = projectSplit(p).supervisor;
   if (gross <= 0) return null;
   const ps = state.supervisorPayouts.get(p.id);
   const fyBefore = state.fyPaid.get(p.supervisor_id) ?? 0;
@@ -715,6 +759,8 @@ export function sendQuote(projectId: string, input: QuoteInput, actorId: string)
   p.margin_inr = split.platform;
   p.qqd_id = actorId;
   p.status = "awaiting_payment";
+  // QT-001 expectedVersion: a stale screen cannot overwrite a newer quote.
+  p.quote_version = (p.quote_version ?? 0) + 1;
   touch(p);
   systemMessage(p, updating ? "Your quote has been updated" : "A quote has been sent");
   log("quoted", p, `Quote sent: ${input.currency} ${(input.amount / 100).toLocaleString()}`, opName(actorId));
@@ -722,42 +768,62 @@ export function sendQuote(projectId: string, input: QuoteInput, actorId: string)
 }
 
 /** Demo only: stands in for the signature-verified payment.captured webhook (BR-006). */
+/** The open paid change request on a project, if any (PRD 9.4). */
+export function openChangeRequest(p: Pick<Project, "change_requests">): ChangeRequest | null {
+  return (p.change_requests ?? []).find((c) => c.status === "awaiting_quote" || c.status === "quoted") ?? null;
+}
+
+/**
+ * Demo only: the client pays a paid change request. It is a separate sub-order (PRD 9.4):
+ * the original quote, split and payment stay as they were; the work goes back in progress.
+ */
+function payChangeRequest(p: Project, cr: ChangeRequest) {
+  if (p.status !== "delivered") throw portalError("Only delivered work can start a paid change.");
+  cr.status = "paid";
+  cr.paid_at = nowIso();
+  p.paid_revision_pending = false;
+  p.revision_count += 1;
+  p.status = "in_progress";
+  p.qc = null;
+  p.qc_bounce_count = 0;
+  p.progress_percent = 80;
+  p.progress_label = `Paid change ${p.revision_count}`;
+  p.progress_updated_at = nowIso();
+  for (const a of p.attachments) if (a.kind === "deliverable") a.client_visible = false;
+  for (const pd of p.doers) {
+    if (pd.status !== "completed") continue;
+    pd.status = "accepted";
+    const d = state.doers.find((x) => x.id === pd.doer_id);
+    if (d) d.active_project_count += 1;
+  }
+  recountSupervisorLoad();
+  touch(p);
+  systemMessage(p, "Payment for the change confirmed");
+  log("paid", p, `Paid change funded: ${formatInr(cr.quote_amount_inr ?? 0)}`, "Razorpay");
+  recordAudit("system", "change_request_paid", "project", p.id, "quoted", `${cr.id} ${cr.quote_amount_inr ?? 0}`);
+  state.ledger.unshift({
+    id: nextId("lg"), type: "payment_captured", project_code: p.code, amount: cr.quote_amount ?? 0, currency: cr.quote_currency, inr_equivalent: cr.quote_amount_inr ?? 0,
+    fx_rate: seed.DEMO_FX_TO_INR[cr.quote_currency], actor: "Razorpay webhook", provider_ref: `pay_demo_${cr.id}`, created_at: nowIso(),
+  });
+  if (p.supervisor_id === seed.DEMO_IDENTITY.supervisor) {
+    notify("supervisor", "Paid change funded", `${p.code} is back in progress for the paid change.`, `/projects/${p.id}`, "info");
+  }
+}
+
 export function simulatePayment(projectId: string) {
   const p = mustProject(projectId);
+  const change = openChangeRequest(p);
+  if (change && change.status === "quoted") return payChangeRequest(p, change);
   if (p.status !== "awaiting_payment") throw portalError("Only a quoted project can be paid.");
-  const isPaidRevision = Boolean(p.paid_revision_pending);
   p.status = "in_progress";
   p.paid_at = p.paid_at ?? nowIso();
   p.invoice_number = p.invoice_number ?? `INV-${p.code.replace("AX-", "")}`;
   p.razorpay_payment_id = p.razorpay_payment_id ?? `pay_demo_${p.code.slice(-4)}`;
   // SP-19 / PRD 14.6: record the actual gateway fee captured at settlement (~2% UPI/card demo default).
   p.gateway_fee_inr = p.gateway_fee_inr ?? percentOf(p.quote_amount_inr ?? 0, 2);
-  if (isPaidRevision) {
-    p.revision_count += 1;
-    p.paid_revision_pending = false;
-    p.qc = null;
-    p.qc_bounce_count = 0;
-    p.progress_percent = 80;
-    p.progress_label = `Paid revision ${p.revision_count}`;
-    p.progress_updated_at = nowIso();
-    for (const a of p.attachments) if (a.kind === "deliverable") a.client_visible = false;
-    for (const pd of p.doers) {
-      if (pd.status !== "completed") continue;
-      pd.status = "accepted";
-      const d = state.doers.find((x) => x.id === pd.doer_id);
-      if (d) d.active_project_count += 1;
-    }
-    recountSupervisorLoad();
-    systemMessage(p, "Paid revision payment confirmed");
-    log("paid", p, `Paid revision #${p.revision_count} funded by client`, "Razorpay");
-    if (p.supervisor_id === seed.DEMO_IDENTITY.supervisor) {
-      notify("supervisor", "Paid revision funded", `${p.code} paid revision #${p.revision_count} is back in progress.`, `/projects/${p.id}`, "info");
-    }
-  } else {
-    systemMessage(p, "Payment confirmed");
-    log("paid", p, "Payment captured, entered assignment queue", "Razorpay");
-    notify("qqd", "Payment captured", `${p.code} is paid and needs a supervisor within 15 minutes.`, "/assignment", "info");
-  }
+  systemMessage(p, "Payment confirmed");
+  log("paid", p, "Payment captured, entered assignment queue", "Razorpay");
+  notify("qqd", "Payment captured", `${p.code} is paid and needs a supervisor within 15 minutes.`, "/assignment", "info");
   touch(p);
   state.ledger.unshift({
     id: nextId("lg"), type: "payment_captured", project_code: p.code, amount: p.quote_amount ?? 0, currency: p.quote_currency, inr_equivalent: p.quote_amount_inr ?? 0,
@@ -891,7 +957,8 @@ export function openToPool(projectId: string, actorId: string) {
 
 export function selfAssign(projectId: string, actorId: string) {
   const p = mustProject(projectId);
-  assertSupervisorOrQqd(p, actorId);
+  // SPN-02: doing the work and client progress stay with the assigned supervisor.
+  assertSupervisorOwns(p, actorId);
   if (p.status !== "in_progress") throw portalError("Only work in progress can be taken on.");
   if (p.doers.some(isActiveDoer)) throw portalError("A doer is already working on this project.");
   if (p.doers.some((pd) => pd.status === "offered")) throw portalError("Withdraw the open offer first.");
@@ -907,7 +974,7 @@ export function setWorkingLink(projectDoerId: string, url: string, actorId: stri
   const p = state.projects.find((x) => x.doers.some((pd) => pd.id === projectDoerId));
   const pd = p?.doers.find((x) => x.id === projectDoerId);
   if (!p || !pd) throw portalError("That assignment was not found.");
-  assertSupervisorOrQqd(p, actorId);
+  assertSupervisorOwns(p, actorId);
   if (!isActiveDoer(pd)) throw portalError("Set the working link after the doer accepts.");
   // https only, approved workspace hosts only: blocks javascript: hrefs and SSRF targets.
   const check = checkWorkspaceUrl(url);
@@ -921,8 +988,9 @@ export function setWorkingLink(projectDoerId: string, url: string, actorId: stri
     systemMessage(p, others ? `A ${label} has joined your project` : `A ${label} has been allotted to your project`);
   }
   log("working_link_set", p, `Working link set for ${pd.doer_code}`, opName(actorId));
+  // Lifecycle notice: posted as System so it never bypasses the chat rules for the actor.
   state.messages.push({
-    id: nextId("m"), project_id: p.id, channel: "internal", sender_role: "coordinator", sender_label: opName(actorId), sender_id: actorId, discipline: null,
+    id: nextId("m"), project_id: p.id, channel: "internal", sender_role: "system", sender_label: "System", sender_id: null, discipline: null,
     body: "Your company workspace is ready. Open it from the project page; work only inside this workspace.", state: "delivered", held_reason: null, screen_note: null,
     moderated_by: null, moderated_at: null, created_at: nowIso(), attachments: [],
   });
@@ -934,7 +1002,7 @@ export function setWorkingLink(projectDoerId: string, url: string, actorId: stri
 
 export function updateProgress(projectId: string, percent: number, label: string, actorId: string) {
   const p = mustProject(projectId);
-  assertSupervisorOrQqd(p, actorId);
+  assertSupervisorOwns(p, actorId);
   label = cleanText(label, 80);
   if (p.status !== "in_progress") throw portalError("Progress can only be updated while work is in progress.");
   if (!Number.isInteger(percent) || percent < 0 || percent > 100) throw portalError("Progress must be a whole number from 0 to 100.");
@@ -948,9 +1016,11 @@ export function updateProgress(projectId: string, percent: number, label: string
 
 export function postSnapshot(projectId: string, filename: string, note: string, actorId: string) {
   const p = mustProject(projectId);
-  assertSupervisorOrQqd(p, actorId);
+  assertSupervisorOwns(p, actorId);
   note = cleanText(note, 500);
   if (p.status !== "in_progress" && p.status !== "in_review") throw portalError("Snapshots are posted while work is underway.");
+  // Same chat rules as a typed message to the client (SPN-02).
+  assertCanPost(p, "client", actorId);
   const att = seed.attachment("snapshot", filename, { note: note.trim(), created_at: nowIso(), scan_status: "clean" });
   p.attachments.push(att);
   state.messages.push({
@@ -1031,13 +1101,13 @@ export function saveQc(projectId: string, qc: Omit<QcRecord, "completed_at">, ac
     originality_pct: clampPct(qc.originality_pct, p.qc?.originality_pct),
     ai_score_pct: clampPct(qc.ai_score_pct, p.qc?.ai_score_pct),
   };
-  p.qc = { ...clean, completed_at: qcComplete(p.category, clean) ? nowIso() : null };
+  p.qc = { ...clean, completed_at: qcComplete(p.category, clean, p.category_raw) ? nowIso() : null };
   touch(p);
 }
 
-export function qcComplete(category: Project["category"], qc: Pick<QcRecord, "checks" | "custom_checks"> | null): boolean {
+export function qcComplete(category: Project["category"], qc: Pick<QcRecord, "checks" | "custom_checks"> | null, categoryRaw?: string | null): boolean {
   if (!qc) return false;
-  const items = QC_CHECKLISTS[category];
+  const items = qcChecklistFor(category, categoryRaw);
   if (category === "other") return qc.custom_checks.length > 0 && qc.custom_checks.every((c) => c.done);
   return items.every((item) => qc.checks[item.id]) && qc.custom_checks.every((c) => c.done);
 }
@@ -1066,7 +1136,7 @@ export function deliver(projectId: string, note: string, actorId: string) {
   const p = mustProject(projectId);
   assertSupervisorOrQqd(p, actorId);
   if (p.status !== "in_review") throw portalError("Only work in final checks can be delivered.");
-  if (!qcComplete(p.category, p.qc)) throw portalError("Complete every QC check before delivering.");
+  if (!qcComplete(p.category, p.qc, p.category_raw)) throw portalError("Complete every QC check before delivering.");
   if (!p.attachments.some((a) => a.kind === "deliverable")) throw portalError("Upload at least one deliverable file.");
   if (requiresQualityReport(p) && !p.attachments.some((a) => a.kind === "quality_report")) {
     throw portalError("Attach the originality and AI report for written work.");
@@ -1101,8 +1171,9 @@ export function sendBack(projectId: string, reason: string, actorId: string) {
   p.progress_label = "Changes requested in final checks";
   p.progress_updated_at = nowIso();
   touch(p);
+  // Posted as System: QQD can bounce work in QC but does not post in the doer chat as itself.
   state.messages.push({
-    id: nextId("m"), project_id: p.id, channel: "internal", sender_role: "coordinator", sender_label: opName(actorId), sender_id: actorId, discipline: null,
+    id: nextId("m"), project_id: p.id, channel: "internal", sender_role: "system", sender_label: "System", sender_id: null, discipline: null,
     body: `Sent back for changes: ${reason.trim()}`, state: "delivered", held_reason: null, screen_note: null, moderated_by: null, moderated_at: null, created_at: nowIso(), attachments: [],
   });
   log("progress", p, "Sent back to the doer for changes", opName(actorId));
@@ -1128,7 +1199,7 @@ export function simulateDoerSubmit(projectId: string) {
 /** Self-assigned work: the supervisor sends their own work to quality check. */
 export function submitOwnWork(projectId: string, actorId: string) {
   const p = mustProject(projectId);
-  assertSupervisorOrQqd(p, actorId);
+  assertSupervisorOwns(p, actorId);
   if (p.status !== "in_progress" || !p.self_assigned) throw portalError("Only work you took on yourself can be sent this way.");
   p.status = "in_review";
   p.progress_percent = 100;
@@ -1608,11 +1679,16 @@ export function updateTicket(ticketId: string, patch: Partial<Pick<Ticket, "stat
   const t = mustTicket(ticketId);
   if ((patch.status === "resolved" || patch.status === "closed") && !t.resolution) throw portalError("Record a resolution before closing this ticket.");
   const changes: string[] = [];
+  const before = `status=${t.status} priority=${t.priority} owner=${t.owner_id ?? "none"} category=${t.category}`;
   if (patch.status && patch.status !== t.status) changes.push(`status to ${patch.status.replace(/_/g, " ")}`);
   if (patch.priority && patch.priority !== t.priority) changes.push(`priority to ${patch.priority}`);
   if (patch.owner_id !== undefined && patch.owner_id !== t.owner_id) changes.push(`owner to ${patch.owner_id ? opName(patch.owner_id) : "unassigned"}`);
+  if (patch.category && patch.category !== t.category) changes.push(`category to ${patch.category.replace(/_/g, " ")}`);
   Object.assign(t, patch);
-  if (changes.length) addEntry(t, "event", opName(actorId), `Changed ${changes.join(", ")}`);
+  if (changes.length) {
+    addEntry(t, "event", opName(actorId), `Changed ${changes.join(", ")}`);
+    recordAudit(actorId, "ticket_updated", "ticket", t.id, before, `status=${t.status} priority=${t.priority} owner=${t.owner_id ?? "none"} category=${t.category}`);
+  }
 }
 
 export function resolveTicket(ticketId: string, resolution: string, actorId: string) {
@@ -1753,6 +1829,7 @@ export function reopenQuote(projectId: string, actorId: string) {
   const p = mustProject(projectId);
   const cancelledByExpiry = p.status === "cancelled" && p.cancellation_reason === "quote_expired";
   if (p.status !== "awaiting_payment" && !cancelledByExpiry) throw portalError("Only an unpaid quote can be reopened.");
+  const before = `${p.status} ${p.quote_amount_inr ?? ""}`.trim();
   p.status = "awaiting_quote";
   p.quote_amount = null;
   p.quote_amount_inr = null;
@@ -1762,9 +1839,11 @@ export function reopenQuote(projectId: string, actorId: string) {
   p.delivery_duration_hours = null;
   p.cancelled_at = null;
   p.cancellation_reason = null;
-  p.created_at = nowIso();
+  // The submission time stays true; the quote SLA restarts from the requeue time (SPN-09).
+  p.requeued_at = nowIso();
   touch(p);
   log("quoted", p, "Sent back to the quote queue for a new quote", opName(actorId));
+  recordAudit(actorId, "quote_reopened", "project", p.id, before, "awaiting_quote");
 }
 
 export function decideSupervisorApplication(id: string, approve: boolean, reason: string, actorId: string) {
@@ -2117,51 +2196,66 @@ export function requestPaidRevision(projectId: string, reason: string) {
   const p = mustProject(projectId);
   if (p.status !== "delivered") throw portalError("Only delivered work can request a paid revision.");
   if (p.revision_count < FREE_REVISIONS + (p.extra_free_revisions ?? 0)) throw portalError("Free revisions remain on this project.");
+  if (openChangeRequest(p)) throw portalError("A paid change is already open on this project.");
+  const details = cleanText(reason, 1000).trim() || "Additional post-limit revision requested by client.";
+  const cr: ChangeRequest = {
+    id: nextId("chg"),
+    details,
+    status: "awaiting_quote",
+    quote_amount: null,
+    quote_currency: QUOTE_CURRENCY,
+    quote_amount_inr: null,
+    delivery_duration_hours: null,
+    quote_note: null,
+    quote_set_by: null,
+    quoted_at: null,
+    paid_at: null,
+    created_at: nowIso(),
+  };
+  p.change_requests = [...(p.change_requests ?? []), cr];
   p.paid_revision_pending = true;
-  p.client_revision_reason = cleanText(reason, 1000).trim() || "Additional post-limit revision requested by client.";
+  p.client_revision_reason = details;
   touch(p);
   systemMessage(p, "Additional revision requested (paid quote pending)");
   log("progress", p, `Client requested paid revision #${p.revision_count + 1}`, "Client");
   notify("qqd", "Paid revision quote requested", `${p.code} used ${FREE_REVISIONS} free revisions and needs a paid add-on quote.`, `/quotes/${p.id}`, "warning");
 }
 
-/** QQD paid change-request quote for 4th+ client revisions (PRD 9.4, AC-21). */
+/**
+ * QQD prices a paid change request (PRD 9.4, AC-21). The change is its own record: the
+ * original quote, split and status are never touched, and quote expiry does not apply to it.
+ */
 export function sendPaidRevisionQuote(projectId: string, input: QuoteInput, actorId: string) {
   assertSegment(actorId, "qqd");
   const p = mustProject(projectId);
-  if (p.status !== "delivered" && !(p.status === "awaiting_payment" && p.paid_revision_pending)) {
-    throw portalError("Paid revision quotes apply only to delivered work with all free revisions used.");
-  }
-  if (p.revision_count < FREE_REVISIONS + (p.extra_free_revisions ?? 0) && !p.paid_revision_pending) {
-    throw portalError("Client still has free revisions remaining.");
-  }
+  if (p.status !== "delivered") throw portalError("Paid revision quotes apply only to delivered work with all free revisions used.");
+  if (p.revision_count < FREE_REVISIONS + (p.extra_free_revisions ?? 0)) throw portalError("Client still has free revisions remaining.");
   if (!Number.isSafeInteger(input.amount) || input.amount <= 0) throw portalError("Enter a quote amount above zero.");
   if (input.currency !== QUOTE_CURRENCY) throw portalError("Quotes are in INR for now.");
   if (!Number.isFinite(input.delivery_duration_hours) || input.delivery_duration_hours <= 0 || input.delivery_duration_hours > 8760) {
     throw portalError("Enter a valid delivery duration.");
   }
-  const expiry = computeQuoteExpiry(p.deadline_utc, input.delivery_duration_hours);
-  if (expiry && new Date(expiry).getTime() <= Date.now()) {
-    throw portalError("The client's deadline cannot be met with this delivery duration.");
+  let cr = openChangeRequest(p);
+  if (!cr) {
+    // QQD can price a change the client raised in chat before the request record exists.
+    requestPaidRevision(projectId, p.client_revision_reason ?? "");
+    cr = openChangeRequest(p);
   }
+  if (!cr) throw portalError("Could not open a change request.");
+  const before = cr.quote_amount_inr;
   const amountInr = Math.round(input.amount * seed.DEMO_FX_TO_INR[input.currency]);
-  p.quote_amount = input.amount;
-  p.quote_currency = input.currency;
-  p.quote_amount_inr = amountInr;
-  p.quote_note = input.note.trim() || "Paid additional revision quote.";
-  p.delivery_duration_hours = input.delivery_duration_hours;
-  p.quote_expires_at = expiry;
-  p.quote_sent_at = nowIso();
-  // 33 / 33 / 34 split (PM decision). The doer share is the pool every doer offer comes from.
-  const split = revenueSplit(amountInr);
-  p.expected_doer_cost_inr = split.doer;
-  p.margin_inr = split.platform;
-  p.qqd_id = actorId;
-  p.paid_revision_pending = true;
-  p.status = "awaiting_payment";
+  cr.quote_amount = input.amount;
+  cr.quote_currency = input.currency;
+  cr.quote_amount_inr = amountInr;
+  cr.delivery_duration_hours = input.delivery_duration_hours;
+  cr.quote_note = input.note.trim() || "Paid additional revision quote.";
+  cr.quote_set_by = actorId;
+  cr.quoted_at = nowIso();
+  cr.status = "quoted";
   touch(p);
   systemMessage(p, "A paid revision quote has been sent");
   log("quoted", p, `Paid revision quote sent: ${input.currency} ${(input.amount / 100).toLocaleString()}`, opName(actorId));
+  recordAudit(actorId, before === null ? "change_quote_sent" : "change_quote_updated", "project", p.id, before === null ? null : String(before), `${cr.id} ${amountInr}`);
 }
 
 /** Build chargeback evidence bundle for QQD/Support dispute defense (PRD 14.6). */

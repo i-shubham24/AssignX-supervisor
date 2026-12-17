@@ -83,7 +83,7 @@ function RefundCard({ r, preDoer }: { r: RefundRequest; preDoer: boolean }) {
         setStepUpError("Invalid authenticator code. Try again.");
         throw new Error("PORTAL: Invalid authenticator code.");
       }
-      return api.executeRefund(r.id, me.id);
+      return api.executeRefund(r.id, me.id, undefined, r.amount);
     },
     {
       success: "Refund started. The project is now cancelled.",

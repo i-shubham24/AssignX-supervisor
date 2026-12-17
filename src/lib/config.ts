@@ -11,6 +11,7 @@ import type {
   CategorySlug,
   Channel,
   Flag,
+  HeldReason,
   Operator,
   Project,
   ProjectStatus,
@@ -47,17 +48,88 @@ export const CATEGORIES: Record<CategorySlug, CategoryMeta> = { ...DEFAULT_CATEG
 
 export const CATEGORY_SLUGS = Object.keys(CATEGORIES) as CategorySlug[];
 
-export function configureCategories(
-  entries: Array<{ slug: CategorySlug; label?: string; short?: string; expert?: string }>,
-): void {
+/**
+ * Config slugs planned in SUB-001 / DM-001 for the PRD categories. Any other slug in the
+ * config is a category added after this release (PRD 3.3: no frontend release needed).
+ */
+const CONFIG_SLUG_TO_CATEGORY: Record<string, CategorySlug> = {
+  "writing-content": "writing",
+  design: "design",
+  "creative-media": "creative",
+  "it-software": "it",
+  "ai-automation": "ai",
+  "ai-agents-automations": "ai",
+  marketing: "marketing",
+  "research-business": "research",
+  "something-else": "other",
+};
+
+/** Categories the config added after this release, keyed by their config slug. */
+export const EXTRA_CATEGORIES: Record<string, CategoryMeta> = {};
+
+/** QC checklists supplied by config or by the server, keyed by portal or config slug. */
+const QC_OVERRIDES: Record<string, { id: string; label: string }[]> = {};
+
+/**
+ * One category entry from configuration. Accepts the SUB-001 shape
+ * (`{ slug: "writing-content", name, expertLabel, qcChecklist? }`) and the older
+ * portal shape (`{ slug: "writing", label, short, expert }`).
+ */
+export interface ConfigCategoryEntry {
+  slug: string;
+  name?: string;
+  label?: string;
+  short?: string;
+  expert?: string;
+  expertLabel?: string;
+  archived?: boolean;
+  qcChecklist?: Array<{ key: string; label: string }>;
+}
+
+export function configureCategories(entries: ReadonlyArray<ConfigCategoryEntry>): void {
   for (const item of entries) {
-    if (!(item.slug in DEFAULT_CATEGORIES)) continue;
-    CATEGORIES[item.slug] = {
-      label: item.label ?? CATEGORIES[item.slug].label,
-      short: item.short ?? CATEGORIES[item.slug].short,
-      expert: item.expert ?? CATEGORIES[item.slug].expert,
-    };
+    if (!item || typeof item.slug !== "string" || !item.slug.trim() || item.archived) continue;
+    const raw = item.slug.trim().toLowerCase();
+    const known: CategorySlug | undefined = CONFIG_SLUG_TO_CATEGORY[raw] ?? (raw in DEFAULT_CATEGORIES ? (raw as CategorySlug) : undefined);
+    const label = item.label ?? item.name;
+    const expert = item.expert ?? item.expertLabel;
+    if (known) {
+      CATEGORIES[known] = {
+        label: label ?? CATEGORIES[known].label,
+        short: item.short ?? CATEGORIES[known].short,
+        expert: expert ?? CATEGORIES[known].expert,
+      };
+    } else {
+      const name = label ?? raw;
+      EXTRA_CATEGORIES[raw] = { label: name, short: item.short ?? name, expert: expert ?? "Expert" };
+    }
+    if (Array.isArray(item.qcChecklist) && item.qcChecklist.length) {
+      configureQcChecklist(known ?? raw, item.qcChecklist.map((q) => ({ id: q.key, label: q.label })));
+    }
   }
+}
+
+/** Registers a QC checklist for a category from config or the server (PRT-008 template). */
+export function configureQcChecklist(slug: string, items: { id: string; label: string }[]): void {
+  const clean = items.filter((i) => i && typeof i.id === "string" && i.id && typeof i.label === "string");
+  if (clean.length) QC_OVERRIDES[slug.trim().toLowerCase()] = clean;
+}
+
+/**
+ * Label, short name and expert label for a project's category. A category added in config
+ * after this release (`category_raw` not known to the portal) shows its own config name.
+ */
+export function categoryMeta(category: CategorySlug, raw?: string | null): CategoryMeta {
+  const key = raw?.trim().toLowerCase();
+  if (key && EXTRA_CATEGORIES[key]) return EXTRA_CATEGORIES[key];
+  return CATEGORIES[category] ?? DEFAULT_CATEGORIES.other;
+}
+
+/** The QC checklist for a category: config or server first, then the PRD 11.2 defaults. */
+export function qcChecklistFor(category: CategorySlug, raw?: string | null): { id: string; label: string }[] {
+  const key = raw?.trim().toLowerCase();
+  if (key && QC_OVERRIDES[key]) return QC_OVERRIDES[key];
+  return QC_OVERRIDES[category] ?? QC_CHECKLISTS[category] ?? [];
 }
 
 /** Live document viewer applies to Writing & Content and Research & Business (PRD 3.1, 9.3). */
@@ -285,6 +357,14 @@ export const TICKET_STATUS: Record<TicketStatus, { label: string; tone: Tone; op
   awaiting_internal: { label: "Awaiting internal", tone: "violet", open: true },
   resolved: { label: "Resolved", tone: "success", open: false },
   closed: { label: "Closed", tone: "neutral", open: false },
+};
+
+/* Held message reasons (PRD 13.4, backend HeldReason) ------------------ */
+
+export const HELD_REASON_LABEL: Record<HeldReason, string> = {
+  contact_details: "Contact details",
+  identity_reveal: "Identity reveal",
+  screening_unavailable: "Screening unavailable",
 };
 
 /* Client-facing labels (PRD 4.3). The portal previews what the client sees. */

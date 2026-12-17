@@ -7,7 +7,7 @@ import { QueueTable } from "@/components/portal/QueueTable";
 import { Pill } from "@/components/portal/pills";
 import { Ago, ProjectCell } from "@/features/projects/cells";
 import { isActiveDoer, isQc } from "@/features/projects/queues";
-import { QC_CHECKLISTS, SLA } from "@/lib/config";
+import { qcChecklistFor, SLA } from "@/lib/config";
 import { readSla, slaRank } from "@/lib/sla";
 import { HOUR } from "@/lib/datetime";
 
@@ -44,8 +44,8 @@ export default function QcQueuePage() {
               header: "Checklist",
               width: "130px",
               cell: (p) => {
-                const total = p.category === "other" ? p.qc?.custom_checks.length ?? 0 : QC_CHECKLISTS[p.category].length;
-                const done = p.category === "other" ? p.qc?.custom_checks.filter((c) => c.done).length ?? 0 : QC_CHECKLISTS[p.category].filter((i) => p.qc?.checks[i.id]).length;
+                const total = p.category === "other" ? p.qc?.custom_checks.length ?? 0 : qcChecklistFor(p.category, p.category_raw).length;
+                const done = p.category === "other" ? p.qc?.custom_checks.filter((c) => c.done).length ?? 0 : qcChecklistFor(p.category, p.category_raw).filter((i) => p.qc?.checks[i.id]).length;
                 return <Pill tone={done && done === total ? "success" : done ? "warning" : "neutral"}>{done} of {total || "?"}</Pill>;
               },
             },

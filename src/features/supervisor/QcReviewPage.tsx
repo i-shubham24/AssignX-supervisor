@@ -5,10 +5,10 @@ import { rememberSessionFile } from "@/lib/attachment-files";
 import { safeWorkspaceHref } from "@/lib/safe-url";
 import { useNavigate, useParams } from "react-router-dom";
 import { CheckCircle2, Eye, FileCheck2, Paperclip, Plus, RotateCcw, Send, ShieldCheck, Trash2, Upload, X } from "lucide-react";
-import { useAction, useProject } from "@/api/hooks";
+import { useAction, useProject, useQcTemplate } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
-import { CATEGORIES, QC_CHECKLISTS, requiresQualityReport, SLA } from "@/lib/config";
+import { CATEGORIES, qcChecklistFor, requiresQualityReport, SLA } from "@/lib/config";
 import { formatRelative } from "@/lib/datetime";
 import { cn } from "@/lib/cn";
 import { AttachmentPreviewDialog, type PreviewTarget } from "@/components/portal/AttachmentPreviewDialog";
@@ -39,7 +39,9 @@ export default function QcReviewPage() {
 function Review({ p }: { p: Project }) {
   const me = useMe();
   const navigate = useNavigate();
-  const items = QC_CHECKLISTS[p.category];
+  // Live mode reads the checklist from the server (PRT-008); otherwise config, then defaults.
+  const template = useQcTemplate(p.id);
+  const items = template.data?.items.length ? template.data.items : qcChecklistFor(p.category, p.category_raw);
   const [qc, setQc] = useState<Omit<QcRecord, "completed_at">>(() => ({
     checks: p.qc?.checks ?? {},
     custom_checks: p.qc?.custom_checks ?? [],
@@ -78,13 +80,13 @@ function Review({ p }: { p: Project }) {
     },
     { success: (_r, v) => `${v.name} uploaded.` },
   );
-  const remove = useAction((attId: string) => api.removeAttachment(p.id, attId, me.id));
+  const remove = useAction((a: Attachment) => api.removeAttachment(p.id, a.id, me.id, a.kind === "quality_report" ? "quality_report" : "deliverable"));
   // Save the latest checks first, so ticking the last box and delivering at once works.
   const deliver = useAction(async () => {
     if (dirty.current) await api.saveQc(p.id, qc, me.id);
     return api.deliver(p.id, note, me.id);
   }, { success: "Delivered to the client.", onSuccess: () => navigate(`/projects/${p.id}`) });
-  const sendBack = useAction(() => api.sendBack(p.id, reason, me.id), { success: "Sent back to the doer.", onSuccess: () => navigate(`/projects/${p.id}`) });
+  const sendBack = useAction(() => api.sendBack(p.id, reason, me.id, p.doers.find(isActiveDoer)?.id ?? null), { success: "Sent back to the doer.", onSuccess: () => navigate(`/projects/${p.id}`) });
 
   const submission = p.attachments.filter((a) => a.kind === "revision");
   const deliverables = p.attachments.filter((a) => a.kind === "deliverable");
@@ -106,11 +108,11 @@ function Review({ p }: { p: Project }) {
   return (
     <>
       <PageHeader
-        back={{ to: "/qc", label: "Quality check" }}
+        back={me.segment === "supervisor" ? { to: "/qc", label: "Quality check" } : { to: `/projects/${p.id}`, label: "Project" }}
         eyebrow={
           <>
             <Code>{p.code}</Code>
-            <CategoryBadge category={p.category} />
+            <CategoryBadge category={p.category} raw={p.category_raw} />
             <StatusPill status={p.status} />
             {!locked ? <SlaClock since={p.progress_updated_at} target={SLA.qc.target} escalate={SLA.qc.escalate} /> : null}
           </>
@@ -204,7 +206,7 @@ function Review({ p }: { p: Project }) {
             <Panel title="Quality report" sub={needsReport ? "Attach the originality and AI check report." : "Optional unless deliverables include prose."} actions={<SideTag side="client" />}>
               {reports.length ? (
                 <>
-                  <FileList files={reports} onPreview={setPreview} onRemove={locked ? undefined : (a) => remove.mutate(a.id)} />
+                  <FileList files={reports} onPreview={setPreview} onRemove={locked ? undefined : (a) => remove.mutate(a)} />
                   <div className="mt-3 space-y-2 rounded-xl border border-line-card bg-surface-2 p-3 text-xs">
                     <div className="flex items-center justify-between">
                       <span className="font-bold text-ink-2">Authenticity & Originality</span>
@@ -223,7 +225,7 @@ function Review({ p }: { p: Project }) {
                       </div>
                     </div>
                     <p className="text-[10.5px] text-ink-muted">
-                      Originality verified without disclosing detection vendor (PRD BR-035).
+                      Originality verified without disclosing detection vendor.
                     </p>
                   </div>
                 </>
@@ -279,7 +281,7 @@ function Review({ p }: { p: Project }) {
 
         <div className="space-y-4 lg:col-span-2 2xl:sticky 2xl:top-3 2xl:col-span-1">
           <Panel title="Deliverables" sub="What the client gets. Locked until they approve." tone="client">
-            {deliverables.length ? <FileList files={deliverables} onPreview={setPreview} onRemove={locked ? undefined : (a) => remove.mutate(a.id)} /> : <p className="text-sm text-ink-3">Upload the final files.</p>}
+            {deliverables.length ? <FileList files={deliverables} onPreview={setPreview} onRemove={locked ? undefined : (a) => remove.mutate(a)} /> : <p className="text-sm text-ink-3">Upload the final files.</p>}
             {!locked ? <UploadButton label="Upload deliverable" policy={DELIVERABLE_POLICY} onPick={(file, name) => upload.mutate({ file, name, kind: "deliverable" })} busy={upload.isPending} /> : null}
           </Panel>
           <Panel title="Delivery note" actions={<SideTag side="client" />}>

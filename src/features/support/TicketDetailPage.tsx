@@ -51,7 +51,7 @@ function Detail({ t }: { t: Ticket }) {
   const reply = useAction(() => api.replyTicket(t.id, body, me.id, internal), { success: internal ? "Note added." : "Reply sent.", onSuccess: () => setBody("") });
   const update = useAction((patch: Partial<Pick<Ticket, "status" | "priority" | "owner_id">>) => api.updateTicket(t.id, patch, me.id), { success: "Ticket updated." });
   const resolve = useAction(() => api.resolveTicket(t.id, resolution, me.id), { success: "Ticket resolved.", onSuccess: () => setResolveOpen(false) });
-  const grantRevision = useAction(() => api.grantFreeRevision(t.id, me.id), { success: "Granted one extra free revision." });
+  const grantRevision = useAction(() => api.grantFreeRevision(t.id, me.id, t.project_id), { success: "Granted one extra free revision." });
   const expedite = useAction(() => api.expediteTicketProject(t.id, me.id), { success: "Marked linked project urgent." });
   const reissueInv = useAction(() => api.reissueInvoice(t.id, me.id), { success: "Invoice reissued." });
   const qqdLead = operators.find((o) => o.segment === "qqd" && o.is_lead) ?? operators.find((o) => o.segment === "qqd");
@@ -255,7 +255,7 @@ function RefundDialog({
       if (minor === null || minor < 0 || (kind === "partial" && minor === 0)) {
         throw new Error(`PORTAL: Enter the refund amount in ${currency}.`);
       }
-      return api.recommendRefund(t.id, { kind, amount: minor, currency, note }, me.id);
+      return api.recommendRefund(t.id, { kind, amount: minor, currency, note }, me.id, t.project_id);
     },
     { success: "Sent to QQD.", onSuccess: () => onOpenChange(false) },
   );

@@ -19,7 +19,7 @@
  */
 
 import * as db from "../src/demo/db";
-import { QC_CHECKLISTS, RESERVE_PERCENT_OF_MARGIN, OPEN_POOL_AFTER_FAILED_OFFERS, FREE_REVISIONS, requiresQualityReport, isSourcingFallbackUnlocked } from "../src/lib/config";
+import { QC_CHECKLISTS, qcChecklistFor, RESERVE_PERCENT_OF_MARGIN, OPEN_POOL_AFTER_FAILED_OFFERS, FREE_REVISIONS, requiresQualityReport, isSourcingFallbackUnlocked } from "../src/lib/config";
 import { detectBriefPii } from "../src/lib/input-safety";
 import { checkWorkspaceUrl } from "../src/lib/safe-url";
 import { percentOf } from "../src/lib/money";
@@ -41,6 +41,18 @@ function assert(condition: boolean, message: string) {
   }
 }
 
+/** The call must fail with this message. A different error is a failure, not a pass (SPN-06). */
+function expectRejected(fn: () => unknown, expected: string, message: string) {
+  try {
+    fn();
+  } catch (err: unknown) {
+    const msg = err instanceof Error ? err.message : String(err);
+    assert(msg.includes(expected), `${message}${msg.includes(expected) ? "" : ` (threw "${msg}")`}`);
+    return;
+  }
+  assert(false, `${message} (no error thrown)`);
+}
+
 async function runTests() {
   // -------------------------------------------------------------
   // Test 1: Quote Lifecycle
@@ -50,6 +62,7 @@ async function runTests() {
   const quoteTarget = initialProjects.find((p) => p.status === "awaiting_quote");
   assert(quoteTarget !== undefined, `Found project awaiting quote: ${quoteTarget?.code}`);
 
+  assert(Boolean(quoteTarget), "Seed fixture present: quoteTarget");
   if (quoteTarget) {
     const qqdActor = "op-meera";
     // INR only, split 33 / 33 / 34 (PM decision). Doer pool here: Rs 14,850.
@@ -89,6 +102,7 @@ async function runTests() {
   const unassigned = db.read.projects("op-meera").find((p) => p.status === "in_progress" && !p.supervisor_id);
   assert(unassigned !== undefined, `Found unassigned paid project: ${unassigned?.code}`);
 
+  assert(Boolean(unassigned), "Seed fixture present: unassigned");
   if (unassigned) {
     const supervisorId = "op-kabir";
     db.assignSupervisor(unassigned.id, supervisorId, "op-meera");
@@ -107,6 +121,7 @@ async function runTests() {
   const sourcingProject = db.read.projects("op-kabir").find((p) => p.supervisor_id === "op-kabir" && p.doers.length === 0);
   assert(sourcingProject !== undefined, `Found project ready for doer sourcing: ${sourcingProject?.code}`);
 
+  assert(Boolean(sourcingProject), "Seed fixture present: sourcingProject");
   if (sourcingProject) {
     const qualifiedDoers = db.read.doers().filter(
       (d) => d.verification_status === "verified" && d.status === "active" && d.fields.includes(sourcingProject.category) && d.active_project_count < 3,
@@ -177,6 +192,7 @@ async function runTests() {
 
   const linkedProject = db.read.projects("op-meera").find((p) => p.doers.some((d) => d.status === "accepted") && p.supervisor_id === "op-kabir");
   assert(linkedProject !== undefined, `Found project with active doer: ${linkedProject?.code}`);
+  assert(Boolean(linkedProject), "Seed fixture present: linkedProject");
   if (linkedProject) {
     const doer = linkedProject.doers.find((d) => d.status === "accepted")!;
     db.setWorkingLink(doer.id, "https://www.figma.com/file/project-test-123", "op-kabir");
@@ -198,6 +214,7 @@ async function runTests() {
   const qcTarget = db.read.projects("op-kabir").find((p) => p.status === "in_review");
   assert(qcTarget !== undefined, `Found project in review (QC): ${qcTarget?.code}`);
 
+  assert(Boolean(qcTarget), "Seed fixture present: qcTarget");
   if (qcTarget) {
     const supervisor = qcTarget.supervisor_id ?? "op-kabir";
     let blockedAsExpected = false;
@@ -239,12 +256,13 @@ async function runTests() {
   assert(db.computeTds(4_800_000, 500_000) === 500_000, "Catch-up TDS on crossing never exceeds the payment itself");
   assert(db.computeTds(5_500_000, 500_000) === 50_000, "TDS is 10% on gross when FY before already exceeded threshold");
 
-  const disbursements = db.read.disbursements();
+  const disbursements = db.read.disbursements("op-meera");
   assert(disbursements.length > 0, `Disbursement queue has ${disbursements.length} items`);
 
   const pendingItem = disbursements.find((d) => d.lines.some((l) => l.status === "queued"));
   assert(pendingItem !== undefined, "Found disbursement item with queued payout line");
 
+  assert(Boolean(pendingItem), "Seed fixture present: pendingItem");
   if (pendingItem) {
     const queuedLine = pendingItem.lines.find((l) => l.status === "queued")!;
     assert(queuedLine.net_inr === queuedLine.gross_inr - queuedLine.tds_inr, "Net payable equals gross minus TDS");
@@ -253,7 +271,7 @@ async function runTests() {
     assert(pendingItem.reserve_inr === expectedReserve, `Reserve calculated as ${RESERVE_PERCENT_OF_MARGIN}% of margin`);
 
     db.executePayout(queuedLine.project_doer_id, "op-meera");
-    const updatedLine = db.read.disbursements().flatMap((d) => d.lines).find((l) => l.project_doer_id === queuedLine.project_doer_id);
+    const updatedLine = db.read.disbursements("op-meera").flatMap((d) => d.lines).find((l) => l.project_doer_id === queuedLine.project_doer_id);
     assert(updatedLine?.status === "paid", "Disbursement line status updated to paid");
     assert(updatedLine?.provider_ref !== null, "Provider reference ID assigned to payment transaction");
     assert(updatedLine?.executed_by === "Meera Krishnan", "Executing operator recorded");
@@ -263,12 +281,13 @@ async function runTests() {
   // Test 7: Support Ticket & Refund Workflow
   // -------------------------------------------------------------
   console.log("\n7. Testing Support Ticket & Refund Recommendation Workflow:");
-  const openTicket = db.read.tickets().find((t) => t.status === "new" && t.project_code);
+  const openTicket = db.read.tickets("op-meera").find((t) => t.status === "new" && t.project_code);
   assert(openTicket !== undefined, `Found open support ticket: ${openTicket?.reference}`);
 
+  assert(Boolean(openTicket), "Seed fixture present: openTicket");
   if (openTicket) {
     db.replyTicket(openTicket.id, "Thank you for contacting us. We are looking into your request.", "op-devika", false);
-    const answered = db.read.ticket(openTicket.id);
+    const answered = db.read.ticket(openTicket.id, "op-meera");
     assert(answered.first_response_at !== null, "First response timestamp recorded on ticket");
     assert(answered.status === "in_progress", "Ticket transitioned to in_progress");
 
@@ -277,10 +296,10 @@ async function runTests() {
       { kind: "partial", amount: 5000, currency: "USD", note: "Delay caused minor inconvenience and missed schedule." },
       "op-devika",
     );
-    const recommended = db.read.ticket(openTicket.id);
+    const recommended = db.read.ticket(openTicket.id, "op-meera");
     assert(recommended.refund_recommendation !== null, "Refund recommendation recorded on ticket");
 
-    const refunds = db.read.refunds();
+    const refunds = db.read.refunds("op-meera");
     const refundCase = refunds.find((r) => r.ticket_reference === openTicket.reference);
     assert(refundCase !== undefined, `Refund case queued for QQD execution: ${refundCase?.ticket_reference}`);
 
@@ -288,7 +307,7 @@ async function runTests() {
       const targetProj = db.read.project(refundCase.project.id, "op-meera");
       db.decideLiability(refundCase.id, "not_at_fault", "Work was satisfactory and within agreed scope.", null, targetProj.supervisor_id ?? "op-kabir");
       db.executeRefund(refundCase.id, "op-meera");
-      const executed = db.read.refunds().find((r) => r.id === refundCase.id);
+      const executed = db.read.refunds("op-meera").find((r) => r.id === refundCase.id);
       assert(executed?.status === "executed", "Refund status updated to executed");
       assert(executed?.executed_at !== null, "Refund execution timestamp recorded");
     } else if (refundCase) {
@@ -306,9 +325,10 @@ async function runTests() {
   // Test 8: Doer Onboarding & Verification Call
   // -------------------------------------------------------------
   console.log("\n8. Testing Doer Onboarding & Level 1 Verification:");
-  const vCase = db.read.verification().find((v) => v.stage === "document_check");
+  const vCase = db.read.verification("op-meera").find((v) => v.stage === "document_check");
   assert(vCase !== undefined, `Found verification case in document check: ${vCase?.doer_code}`);
 
+  assert(Boolean(vCase), "Seed fixture present: vCase");
   if (vCase) {
     db.recordDocumentCheck(
       vCase.id,
@@ -319,12 +339,12 @@ async function runTests() {
       "op-meera",
     );
     db.assignOnboarding(vCase.id, "op-kabir", "op-meera");
-    let cState = db.read.verification().find((v) => v.id === vCase.id)!;
+    let cState = db.read.verification("op-meera").find((v) => v.id === vCase.id)!;
     assert(cState.stage === "supervisor_call", "Case moved to supervisor_call stage");
     assert(cState.assigned_supervisor_id === "op-kabir", "Supervisor assigned for identity call");
 
     db.decideVerification(vCase.id, true, "", "op-kabir");
-    cState = db.read.verification().find((v) => v.id === vCase.id)!;
+    cState = db.read.verification("op-meera").find((v) => v.id === vCase.id)!;
     assert(cState.stage === "verified", "Doer verification case completed as verified");
 
     const doer = db.read.doer(vCase.doer_id);
@@ -380,6 +400,7 @@ async function runTests() {
   const comp = db.read.project("p-1228", "op-kabir");
   const compDoer = comp.doers[0];
   assert(compDoer !== undefined, "Completed project assignment found for rating");
+  assert(Boolean(compDoer), "Seed fixture present: compDoer");
   if (compDoer) {
     db.rateDoer("p-1228", { project_doer_id: compDoer.id, quality: 5, timeliness: 5, communication: 5, notes: "Delivered crisp vector files." }, "op-kabir");
     const rated = db.read.project("p-1228", "op-kabir");
@@ -408,15 +429,33 @@ async function runTests() {
   }
   db.requestPaidRevision(revTarget.id, "4th round technical restructure requested.");
   assert(db.read.project(revTarget.id, "op-meera").paid_revision_pending === true, "Paid 4th+ revision marked pending");
+  // SPN-01: the paid change is its own record; the original quote, split and status stay put.
+  const beforeChange = db.read.project(revTarget.id, "op-meera");
+  const auditBefore = db.read.audit("op-meera").length;
   db.sendPaidRevisionQuote(
     revTarget.id,
     { amount: 15_000_00, currency: "INR", delivery_duration_hours: 24, note: "Add-on 4th revision round." },
     "op-meera",
   );
-  assert(db.read.project(revTarget.id, "op-meera").status === "awaiting_payment", "Paid revision quote awaits payment");
+  const quotedChange = db.read.project(revTarget.id, "op-meera");
+  const changeRec = quotedChange.change_requests?.find((c) => c.status === "quoted");
+  assert(quotedChange.status === "delivered", "Paid change quote leaves the project delivered (no status rewrite)");
+  assert(
+    quotedChange.quote_amount_inr === beforeChange.quote_amount_inr &&
+      quotedChange.margin_inr === beforeChange.margin_inr &&
+      quotedChange.expected_doer_cost_inr === beforeChange.expected_doer_cost_inr &&
+      quotedChange.quote_expires_at === beforeChange.quote_expires_at,
+    "Paid change quote never touches the original quote or split",
+  );
+  assert(changeRec?.quote_amount_inr === 15_000_00, "Paid change quote is stored on its own change record");
+  assert(db.read.audit("op-meera").length === auditBefore + 1 && db.read.audit("op-meera")[0]?.action === "change_quote_sent", "Paid change quote is audited");
+  db.read.stalled("op-meera"); // runs the quote-expiry sweep
+  assert(db.read.project(revTarget.id, "op-meera").status === "delivered", "Quote expiry sweep ignores paid change requests");
   db.simulatePayment(revTarget.id);
   const afterPaidRev = db.read.project(revTarget.id, "op-meera");
   assert(afterPaidRev.status === "in_progress" && afterPaidRev.revision_count === 4 && !afterPaidRev.paid_revision_pending, "Paid revision funded and reopened as revision #4");
+  assert(afterPaidRev.quote_amount_inr === beforeChange.quote_amount_inr, "Paying the change keeps the original quote");
+  assert(afterPaidRev.change_requests?.some((c) => c.id === changeRec?.id && c.status === "paid") ?? false, "Change record is marked paid");
 
   // -------------------------------------------------------------
   // Test 14: Pre-Doer Refund Fee Math & Chargeback Evidence Pack
@@ -431,43 +470,46 @@ async function runTests() {
     "op-kabir",
   );
   db.recommendRefund(esc.id, { kind: "full", amount: 16_500_00, currency: "INR", note: "Pre-doer cancellation refund minus payment gateway fee." }, "op-devika");
-  const preDoerRefund = db.read.refunds().find((r) => r.ticket_reference === esc.reference);
+  const preDoerRefund = db.read.refunds("op-meera").find((r) => r.ticket_reference === esc.reference);
   assert(Boolean(preDoerRefund && (preDoerRefund.gateway_fee_inr ?? 0) > 0), "Pre-doer refund recommendation computes gateway fee deduction");
 
   // -------------------------------------------------------------
   // Test 15: Supervisor 33% Payout & Payout Attention Queue
   // -------------------------------------------------------------
   console.log("\n14. Testing Supervisor 33% Payout & Attention Queue:");
-  const disb = db.read.disbursements();
+  const disb = db.read.disbursements("op-meera");
   const withSup =
     disb.find((d) => d.supervisor_line?.status === "queued" && d.lines.some((l) => l.status === "queued")) ??
     disb.find((d) => d.supervisor_line?.status === "queued");
   assert(Boolean(withSup && withSup.supervisor_line && withSup.supervisor_line.gross_inr > 0), "Disbursement queue includes queued 33% supervisor line");
+  assert(Boolean(withSup?.supervisor_line), "Seed fixture present: withSup?.supervisor_line");
   if (withSup?.supervisor_line) {
-    const ledgerBefore = db.read.ledger().length;
+    const ledgerBefore = db.read.ledger("op-meera").length;
     db.paySupervisor(withSup.project.id, "op-meera");
-    const updatedItem = db.read.disbursements().find((d) => d.project.id === withSup.project.id);
+    const updatedItem = db.read.disbursements("op-meera").find((d) => d.project.id === withSup.project.id);
     assert(updatedItem?.supervisor_line?.status === "paid", "Supervisor 33% payout marks supervisor line paid");
-    assert(db.read.ledger().length > ledgerBefore, "Supervisor payout writes immutable ledger entry");
+    assert(db.read.ledger("op-meera").length > ledgerBefore, "Supervisor payout writes immutable ledger entry");
   }
-  const attention = db.read.payoutAttention();
+  const attention = db.read.payoutAttention("op-meera");
   assert(attention.payouts.some((po) => po.kind === "failed"), "Payout attention queue surfaces failed transfers for retry");
-  assert(attention.reserves.held_inr >= 0 && attention.reserves.released_inr >= 0, "Payout attention reports reserve balances");
+  assert(attention.reserves!.held_inr >= 0 && attention.reserves!.released_inr >= 0, "Payout attention reports reserve balances");
 
   // -------------------------------------------------------------
   // Test 16: Batch 3 PRD P1 Rules (SP-09..SP-15)
   // -------------------------------------------------------------
   console.log("\n15. Testing PRD P1 Rules (SP-09 to SP-15):");
   // SP-09: pre-doer refund executes without fault decision
+  assert(Boolean(preDoerRefund), "Seed fixture present: preDoerRefund");
   if (preDoerRefund) {
     db.executeRefund(preDoerRefund.id, "op-meera");
-    const execPreDoer = db.read.refunds().find((r) => r.id === preDoerRefund.id);
+    const execPreDoer = db.read.refunds("op-meera").find((r) => r.id === preDoerRefund.id);
     assert(execPreDoer?.status === "executed" && execPreDoer.liability_decision === "company_process", "Pre-doer refund executes without fault decision and records company responsibility");
     assert(Boolean(execPreDoer?.credit_note_number), "Refund execution assigns a credit note number");
   }
 
   // SP-11: category change and out-of-scope decline
   const quoteProj = db.read.projects("op-meera").find((pr) => pr.status === "awaiting_quote");
+  assert(Boolean(quoteProj), "Seed fixture present: quoteProj");
   if (quoteProj) {
     const altCat = quoteProj.category === "research" ? "writing" : "research";
     db.changeProjectCategory(quoteProj.id, altCat, "op-meera");
@@ -475,27 +517,30 @@ async function runTests() {
   }
 
   // SP-13: chargeback draws down held reserve and writes immutable ledger + audit entry
-  const heldBeforeCb = db.read.payoutAttention().reserves.held_inr;
-  if (heldBeforeCb > 10_000) {
+  const heldBeforeCb = db.read.payoutAttention("op-meera").reserves?.held_inr ?? 0;
+  assert(heldBeforeCb > 10_000, "Seed holds a reserve large enough for the chargeback check");
+  {
     const reserveProject = db.read.projects("op-meera").find((pr) => pr.status === "completed");
+    assert(Boolean(reserveProject), "Seed has a completed project for the chargeback check");
     if (reserveProject) {
       db.recordChargeback(reserveProject.id, 10_000, "dp_QA001", "Simulated cardholder dispute for QA check", "op-meera");
-      const heldAfterCb = db.read.payoutAttention().reserves.held_inr;
+      const heldAfterCb = db.read.payoutAttention("op-meera").reserves?.held_inr ?? -1;
       assert(heldAfterCb === Math.max(0, heldBeforeCb - 10_000), "Chargeback draws down held reserve");
-      assert(db.read.ledger().some((lg) => lg.type === "chargeback" && lg.provider_ref === "dp_QA001"), "Chargeback writes immutable ledger row");
+      assert(db.read.ledger("op-meera").some((lg) => lg.type === "chargeback" && lg.provider_ref === "dp_QA001"), "Chargeback writes immutable ledger row");
     }
   }
 
   // SP-12: deliverable stays hidden from client until client approves
   const inRev = db.read.projects("op-meera").find((pr) => pr.status === "in_review");
+  assert(Boolean(inRev), "Seed fixture present: inRev");
   if (inRev) {
     db.addDeliverable(inRev.id, "final-deliverable-qa.pdf", "deliverable", "op-meera"); // Also verifies SP-14 QQD action
-    if (requiresQualityReport(inRev.category)) {
+    if (requiresQualityReport(inRev)) {
       db.addDeliverable(inRev.id, "originality-qa.pdf", "quality_report", "op-meera");
     }
-    const items = QC_CHECKLISTS[inRev.category];
+    const items = qcChecklistFor(inRev.category, inRev.category_raw);
     const checks = Object.fromEntries(items.map((item) => [item.id, true]));
-    db.saveQc(inRev.id, { checks, custom_checks: [{ id: "c-qa", label: "QA verification", done: true }], notes: "QA clean", originality_pct: 98, ai_score_pct: 4 }, "op-meera");
+    db.saveQc(inRev.id, { checks, custom_checks: [{ label: "QA verification", done: true }], notes: "QA clean", originality_pct: 98, ai_score_pct: 4 }, "op-meera");
     db.deliver(inRev.id, "Delivering via QQD authority check for client review.", "op-meera");
     const deliveredProj = db.read.project(inRev.id, "op-meera");
     const hiddenDeliv = deliveredProj.attachments.filter((a) => a.kind === "deliverable");
@@ -506,13 +551,11 @@ async function runTests() {
   }
 
   // SP-15: cannot disable in-app notifications
-  let disabledBlocked = false;
-  try {
-    db.savePreferences("op-kabir", { notify_in_app: false, notify_sound: true, notify_desktop: false, quiet_from: null, quiet_to: null });
-  } catch {
-    disabledBlocked = true;
-  }
-  assert(disabledBlocked, "In-app notifications cannot be disabled via preferences");
+  expectRejected(
+    () => db.savePreferences("op-kabir", { notify_in_app: false, notify_email: true, notify_whatsapp: false, notify_push: false, quiet_from: null, quiet_to: null, urgent_breaks_quiet: true }),
+    "In-app notifications cannot be disabled.",
+    "In-app notifications cannot be disabled via preferences",
+  );
 
   // -------------------------------------------------------------
   // Test 17: Batch 4 PRD P2 Rules (SP-18, SP-19, SP-20, SP-21, SP-25)
@@ -539,6 +582,7 @@ async function runTests() {
 
   // SP-19: captured gateway_fee_inr is recorded at payment and overrides fallback on refund
   const qProj = db.read.projects("op-meera").find((pr) => pr.status === "awaiting_quote");
+  assert(Boolean(qProj), "Seed fixture present: qProj");
   if (qProj) {
     db.sendQuote(qProj.id, { amount: 2_000_00, currency: "INR", delivery_duration_hours: 1, note: "Captured fee refund check" }, "op-meera");
     db.simulatePayment(qProj.id);
@@ -548,7 +592,7 @@ async function runTests() {
     const feeTicket = db.escalateToSupport(qProj.id, { category: "refund_request", subject: "Refund fee check", body: "Client cancelled immediately after checkout; verify captured gateway fee." }, "op-kabir");
     assert(feeTicket.priority === "high", "Refund request escalation defaults priority to high");
     db.recommendRefund(feeTicket.id, { kind: "full", amount: 2_000_00, currency: "INR", note: "Full pre-doer refund minus actual captured payment fee." }, "op-devika");
-    const rf = db.read.refunds().find((r) => r.ticket_reference === feeTicket.reference);
+    const rf = db.read.refunds("op-meera").find((r) => r.ticket_reference === feeTicket.reference);
     assert(rf?.gateway_fee_inr === 4_000, "Refund uses captured gateway_fee_inr instead of hardcoded 2.5%");
   }
 
@@ -562,17 +606,16 @@ async function runTests() {
   assert(staleSourcingUnlocked && !freshSourcingLocked, "Sourcing fallback unlocks after 2h SLA while remaining locked earlier");
 
   // Blocker: Working link gate before sending an offer (SP-28)
-  let missingLinkBlocked = false;
-  try {
-    db.sendOffer(
-      sourcingProject.id,
-      { doer_id: qualifiedDoers[3]?.id ?? doer1.id, discipline: "other", payout_amount_inr: 100_000, scope_note: "No link", required_module_id: null, working_link: "", as_additional_part: true },
-      "op-kabir",
-    );
-  } catch {
-    missingLinkBlocked = true;
-  }
-  assert(missingLinkBlocked, "sendOffer blocks sending an offer without a valid working_link");
+  expectRejected(
+    () =>
+      db.sendOffer(
+        sourcingProject!.id,
+        { doer_id: db.read.doers()[0]!.id, discipline: "other", payout_amount_inr: 100_000, scope_note: "No link", required_module_id: null, working_link: "", as_additional_part: true },
+        "op-kabir",
+      ),
+    "Enter a full workspace URL starting with https://",
+    "sendOffer blocks sending an offer without a valid working_link",
+  );
 
   // Blocker: Refund maths (pre-doer full refund = cash paid minus gateway fee; credits restored separately)
   const { computeRefundBreakdown } = await import("../src/lib/margin");
@@ -595,13 +638,11 @@ async function runTests() {
     "op-meera",
   );
   assert(appointed.segment === "support", "QQD can appoint Support operator");
-  let duplicateBlocked = false;
-  try {
-    db.appointOperator({ full_name: "Dup", email: "neha.test@assignx.in", segment: "supervisor", reason: "Duplicate check" }, "op-meera");
-  } catch {
-    duplicateBlocked = true;
-  }
-  assert(duplicateBlocked, "Appointing an existing email is rejected");
+  expectRejected(
+    () => db.appointOperator({ full_name: "Dup", email: "neha.test@assignx.in", segment: "supervisor", reason: "Duplicate check" }, "op-meera"),
+    "This email already belongs to another account.",
+    "Appointing an existing email is rejected",
+  );
   db.revokeOperator(appointed.id, "Coverage rotation ended", "op-meera");
   assert(!db.read.operators().some((o) => o.id === appointed.id), "QQD can revoke Support operator");
 

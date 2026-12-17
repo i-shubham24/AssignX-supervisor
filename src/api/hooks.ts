@@ -1,6 +1,7 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import * as api from "./portal";
+import { CHAT_PAGE_SIZE, nextOlderCursor } from "./message-pages";
 import type { Channel, Segment } from "@/types/domain";
 import { isNotConnected, toUserError } from "@/lib/user-error";
 import { useSession } from "@/providers/session";
@@ -44,14 +45,25 @@ export const useOperators = () => useQuery({ queryKey: keys.operators, queryFn: 
 const useActor = () => useSession().operator?.id ?? "anonymous";
 export const useProjects = () => {
   const actor = useActor();
-  return useQuery({ queryKey: keys.projects(actor), queryFn: () => api.fetchProjects(actor), ...LIVE });
+  const segment = useSession().segment;
+  return useQuery({ queryKey: keys.projects(actor), queryFn: () => api.fetchProjects(actor, segment), ...LIVE });
 };
 export const useProject = (id: string) => {
   const actor = useActor();
   return useQuery({ queryKey: keys.project(id, actor), queryFn: () => api.fetchProject(id, actor), ...LIVE, retry: false });
 };
-export const useMessages = (id: string, channel: Channel) =>
-  useQuery({ queryKey: keys.messages(id, channel), queryFn: () => api.fetchMessages(id, channel), ...FAST_LIVE });
+/**
+ * SP-22 chat history: newest 50 first, `fetchNextPage` loads the next older 50 with the
+ * backend's `nextCursor`. Realtime events upsert into this cache (src/lib/realtime.ts).
+ */
+export const messagePagesOptions = (id: string, channel: Channel) =>
+  infiniteQueryOptions({
+    queryKey: keys.messages(id, channel),
+    queryFn: ({ pageParam }) => api.fetchMessagePage(id, channel, pageParam, CHAT_PAGE_SIZE),
+    initialPageParam: null as string | null,
+    getNextPageParam: (last) => nextOlderCursor(last),
+  });
+export const useMessagePages = (id: string, channel: Channel) => useInfiniteQuery({ ...messagePagesOptions(id, channel), ...FAST_LIVE });
 export const useHeld = () => useQuery({ queryKey: keys.held, queryFn: api.fetchHeld, ...FAST_LIVE });
 export const useDoers = () => useQuery({ queryKey: keys.doers, queryFn: api.fetchDoers });
 export const useProjectHistory = (id: string) => {
@@ -68,24 +80,49 @@ export const useDoerProjects = (id: string) => {
   return useQuery({ queryKey: keys.doerProjects(id, actor), queryFn: () => api.fetchDoerProjects(id, actor) });
 };
 type Opts = { enabled?: boolean };
-export const useTickets = (o: Opts = {}) => useQuery({ queryKey: keys.tickets, queryFn: api.fetchTickets, ...LIVE, enabled: o.enabled ?? true });
-export const useTicket = (id: string) => useQuery({ queryKey: keys.ticket(id), queryFn: () => api.fetchTicket(id) });
-export const useVerification = (o: Opts = {}) => useQuery({ queryKey: keys.verification, queryFn: api.fetchVerification, enabled: o.enabled ?? true });
-export const useRefunds = (o: Opts = {}) => useQuery({ queryKey: keys.refunds, queryFn: api.fetchRefunds, enabled: o.enabled ?? true });
+export const useTickets = (o: Opts = {}) => {
+  const actor = useActor();
+  return useQuery({ queryKey: keys.tickets, queryFn: () => api.fetchTickets(actor), ...LIVE, enabled: o.enabled ?? true });
+};
+export const useTicket = (id: string) => {
+  const actor = useActor();
+  return useQuery({ queryKey: keys.ticket(id), queryFn: () => api.fetchTicket(id, actor) });
+};
+export const useVerification = (o: Opts = {}) => {
+  const actor = useActor();
+  return useQuery({ queryKey: keys.verification, queryFn: () => api.fetchVerification(actor), enabled: o.enabled ?? true });
+};
+export const useRefunds = (o: Opts = {}) => {
+  const actor = useActor();
+  return useQuery({ queryKey: keys.refunds, queryFn: () => api.fetchRefunds(actor), enabled: o.enabled ?? true });
+};
 export const useTraining = () => useQuery({ queryKey: keys.training, queryFn: api.fetchTraining });
 export const useTrainingModule = (id: string) => useQuery({ queryKey: ["portal", "training", id], queryFn: () => api.fetchTrainingModule(id) });
 export const useApplications = (o: { enabled?: boolean } = {}) =>
   useQuery({ queryKey: ["portal", "applications"], queryFn: api.fetchApplications, enabled: o.enabled ?? true });
 export const useWorkspaceLogins = () => useQuery({ queryKey: ["portal", "workspace-logins"], queryFn: api.fetchWorkspaceLogins });
 export const useRateBands = () => useQuery({ queryKey: keys.rateBands, queryFn: api.fetchRateBands, staleTime: 10 * 60_000 });
-export const useLedger = (projectId?: string) =>
-  useQuery({ queryKey: [...keys.ledger, projectId ?? "all"], queryFn: () => api.fetchLedger(projectId) });
-export const useAuditLog = () => useQuery({ queryKey: keys.audit, queryFn: api.fetchAuditLog });
+export const useLedger = (projectId?: string) => {
+  const actor = useActor();
+  return useQuery({ queryKey: [...keys.ledger, projectId ?? "all"], queryFn: () => api.fetchLedger(actor, projectId) });
+};
+export const useAuditLog = () => {
+  const actor = useActor();
+  return useQuery({ queryKey: keys.audit, queryFn: () => api.fetchAuditLog(actor) });
+};
+export const useQcTemplate = (projectId: string) =>
+  useQuery({ queryKey: ["portal", "qc-template", projectId], queryFn: () => api.fetchQcTemplate(projectId), enabled: !env.demoMode, retry: false });
 export const useActivity = () => useQuery({ queryKey: keys.activity, queryFn: api.fetchActivity, ...LIVE });
 export const useNotifications = (segment: Segment) =>
   useQuery({ queryKey: keys.notifications(segment), queryFn: () => api.fetchNotifications(segment), ...LIVE });
-export const useDisbursements = (o: Opts = {}) => useQuery({ queryKey: keys.disbursements, queryFn: api.fetchDisbursements, enabled: o.enabled ?? true });
-export const usePayoutAttention = (o: Opts = {}) => useQuery({ queryKey: keys.payoutAttention, queryFn: api.fetchPayoutAttention, enabled: o.enabled ?? true });
+export const useDisbursements = (o: Opts = {}) => {
+  const actor = useActor();
+  return useQuery({ queryKey: keys.disbursements, queryFn: () => api.fetchDisbursements(actor), enabled: o.enabled ?? true });
+};
+export const usePayoutAttention = (o: Opts = {}) => {
+  const actor = useActor();
+  return useQuery({ queryKey: keys.payoutAttention, queryFn: () => api.fetchPayoutAttention(actor), enabled: o.enabled ?? true });
+};
 
 /**
  * A portal action: runs the call, toasts the outcome, refreshes every portal query.

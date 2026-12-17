@@ -64,7 +64,7 @@ export function stalledReason(
   const check = (queue: string, owner: Stall["owner"], late: number) => {
     if (late > 0 && (!s || late > s.lateBy)) s = { queue, owner, lateBy: late };
   };
-  if (isQuoteQueue(p)) check("Waiting for a quote", "QQD", over(p.created_at, SLA.quote.target));
+  if (isQuoteQueue(p)) check("Waiting for a quote", "QQD", over(p.requeued_at ?? p.created_at, SLA.quote.target));
   if (isAssignmentQueue(p)) check("Waiting for a supervisor", "QQD", over(p.paid_at, SLA.assignment.target));
   if (isSourcing(p)) check("Waiting for a doer", "Supervisor", over(p.supervisor_assigned_at, SLA.sourcing.target));
   if (isQc(p)) check("Waiting for quality check", "Supervisor", over(p.progress_updated_at, SLA.qc.target));

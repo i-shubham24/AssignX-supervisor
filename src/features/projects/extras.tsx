@@ -57,7 +57,7 @@ export function FlagReplyButton({ p, flag, index }: { p: Project; flag: Flag; in
   const me = useMe();
   const [open, setOpen] = useState(false);
   const [text, setText] = useState(PLAN_TEMPLATE[flag.reason]);
-  const send = useAction(() => api.respondToFlag(p.id, flag.id, text, me.id), { success: "Reply sent to the client.", onSuccess: () => setOpen(false) });
+  const send = useAction(() => api.respondToFlag(p.id, flag.id, text, me.id, index + 1), { success: "Reply sent to the client.", onSuccess: () => setOpen(false) });
   return (
     <>
       <Button size="xs" variant="primary" className="mt-2" onClick={() => setOpen(true)}>
@@ -92,7 +92,7 @@ export function ReplaceDoerButton({ d }: { d: ProjectDoer }) {
   const me = useMe();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
-  const replace = useAction(() => api.replaceDoer(d.id, reason, me.id), { success: `${d.doer_code} is off the project. Find a new doer.`, onSuccess: () => setOpen(false) });
+  const replace = useAction(() => api.replaceDoer(d.id, reason, me.id, d.project_id), { success: `${d.doer_code} is off the project. Find a new doer.`, onSuccess: () => setOpen(false) });
   return (
     <>
       <Button size="xs" variant="ghost" onClick={() => setOpen(true)}>Replace</Button>

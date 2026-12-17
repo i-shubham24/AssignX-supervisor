@@ -49,8 +49,9 @@ console.log("1. Role Permission Matrix (NFR-024 / AC-31):");
 assert(parsePortalSegment("ADMIN") === null && parsePortalSegment("FOUNDER") === null, "Admin and Founder roles are refused in Supervisor Portal");
 // Supervisors cannot access QQD money or admin operations.
 expectThrows(
-  () => db.sendQuote("p-1284", { amount: 100_00, currency: "EUR", delivery_duration_hours: 24, expected_doer_cost_inr: 4000_00, note: "" }, "op-kabir"),
+  () => db.sendQuote("p-1284", { amount: 100_00, currency: "EUR", delivery_duration_hours: 24, note: "" }, "op-kabir"),
   "Supervisor blocked from QQD sendQuote",
+  "Your role can't do that.",
 );
 expectThrows(() => db.executePayout("pd-1", "op-kabir"), "Supervisor blocked from QQD executePayout");
 expectThrows(() => db.executeRefund("rf-1", "op-kabir"), "Supervisor blocked from QQD executeRefund");
@@ -88,6 +89,37 @@ assert(
   "chatPostBlockReason does not allow server chat_can_send to loosen QQD post restriction",
 );
 
+// SPN-07: money and audit reads are role checked in the store, not only hidden in the UI.
+expectThrows(() => db.read.ledger("op-kabir"), "Supervisor blocked from reading the ledger", "Your role can't do that.");
+expectThrows(() => db.read.audit("op-devika"), "Support blocked from reading the audit log", "Your role can't do that.");
+expectThrows(() => db.read.disbursements("op-kabir"), "Supervisor blocked from reading disbursements", "Your role can't do that.");
+expectThrows(() => db.read.payoutAttention("op-devika"), "Support blocked from reading payout attention", "Your role can't do that.");
+expectThrows(() => db.read.refunds("op-devika"), "Support blocked from reading the refund queue", "Your role can't do that.");
+expectThrows(() => db.read.verification("op-devika"), "Support blocked from reading verification cases", "Your role can't do that.");
+assert(db.read.ledger("op-meera").length > 0, "QQD can read the ledger");
+assert(
+  db.read.refunds("op-kabir").every((r) => db.read.projects("op-kabir").some((p) => p.id === r.project.id)),
+  "A supervisor only sees refunds on their own projects",
+);
+assert(
+  db.read.tickets("op-kabir").every((t) => t.project_id !== null && db.read.projects("op-kabir").some((p) => p.id === t.project_id)),
+  "A supervisor only sees tickets on their own projects",
+);
+
+// SPN-02: QQD shares sourcing, QC and delivery, but not doing the work or client progress posts.
+{
+  const sup = db.read.projects("op-kabir").find((p) => p.status === "in_progress" && p.supervisor_id === "op-kabir");
+  assert(Boolean(sup), "Seed has an in-progress project for the supervisor");
+  if (sup) {
+    expectThrows(() => db.selfAssign(sup.id, "op-meera"), "QQD blocked from self-assigning work", "Only the assigned supervisor can do this.");
+    expectThrows(() => db.submitOwnWork(sup.id, "op-meera"), "QQD blocked from submitting own work", "Only the assigned supervisor can do this.");
+    expectThrows(() => db.updateProgress(sup.id, 40, "Draft", "op-meera"), "QQD blocked from client progress updates", "Only the assigned supervisor can do this.");
+    expectThrows(() => db.postSnapshot(sup.id, "shot.png", "Draft", "op-meera"), "QQD blocked from posting client snapshots", "Only the assigned supervisor can do this.");
+    const pd = sup.doers.find((d) => d.status === "accepted");
+    if (pd) expectThrows(() => db.setWorkingLink(pd.id, "https://docs.google.com/document/d/x", "op-meera"), "QQD blocked from setting working links", "Only the assigned supervisor can do this.");
+  }
+}
+
 console.log("\n2. Anonymity, URL & Sanitization Matrix (NFR-023 / AC-02):");
 assert(CLIENT_LABEL.coordinator === "Coordinator", 'Client-facing label remains "Coordinator"');
 assert(!checkWorkspaceUrl("javascript:alert(1)").ok, "Workspace validator blocks javascript: scheme");
@@ -104,25 +136,39 @@ const stalledList = db.read.stalled("op-meera");
 assert(stalledList.some((x) => x.stall.queue === "Waiting for disbursement"), "Stalled feed detects overdue disbursement (> 24h)");
 assert(db.read.notifications("qqd").some((n) => n.title.includes("SLA") || n.title.includes("Disbursement")), "SLA escalation sweep notifies QQD lead/queue");
 
-// SP-08: Optional live HTTP role-matrix suite (runs when PORTAL_API_URL is configured).
+// SP-08: live HTTP role matrix against assignX-backend. It runs when PORTAL_API_URL is set
+// (base including /api/v1). If the URL is set, every role credential must be set too, or the
+// suite fails: a partial run must never pass quietly. Set PORTAL_LIVE_MATRIX_REQUIRED=1 (for
+// example in a CI job that has a backend) to fail when the URL itself is missing.
+const LIVE_ENV = ["PORTAL_SUPERVISOR_AUTH", "PORTAL_SUPPORT_AUTH", "PORTAL_QQD_AUTH"] as const;
+
 async function runLivePermissionMatrix() {
   const baseUrl = (process.env.PORTAL_API_URL ?? "").replace(/\/+$/, "");
   if (!baseUrl) {
-    console.log("  - Live API role-matrix check skipped (set PORTAL_API_URL and role cookies/tokens to run against assignX-backend)");
+    if (process.env.PORTAL_LIVE_MATRIX_REQUIRED === "1") {
+      assert(false, "Live role matrix is required but PORTAL_API_URL is not set");
+    } else {
+      console.log("  - Live API role matrix NOT RUN: PORTAL_API_URL is not set (demo matrix above still ran)");
+    }
     return;
   }
-  const cases: Array<{ label: string; method: "GET" | "POST"; path: string; cookieEnv: string; expectStatus: number[] }> = [
-    { label: "Supervisor blocked from QQD executePayout (live)", method: "POST", path: "/portal/payouts/pd-1/execute", cookieEnv: "PORTAL_SUPERVISOR_AUTH", expectStatus: [403] },
-    { label: "Support blocked from QQD executeRefund (live)", method: "POST", path: "/portal/refunds/rf-1/execute", cookieEnv: "PORTAL_SUPPORT_AUTH", expectStatus: [403] },
-    { label: "Supervisor blocked from cross-owner project (live)", method: "GET", path: "/portal/projects/non-owner-check", cookieEnv: "PORTAL_SUPERVISOR_AUTH", expectStatus: [404] },
+  const missing = LIVE_ENV.filter((k) => !process.env[k]);
+  assert(missing.length === 0, `Live role matrix has every role credential (missing: ${missing.join(", ") || "none"})`);
+  if (missing.length) return;
+  // Paths are the planned ticket routes (PO-001, RF-001, PRT-008, PRT-014).
+  const cases: Array<{ label: string; method: "GET" | "POST"; path: string; authEnv: (typeof LIVE_ENV)[number]; expectStatus: number[] }> = [
+    { label: "Supervisor blocked from executing a payout (live)", method: "POST", path: "/portal/payouts/00000000-0000-0000-0000-000000000000/execute", authEnv: "PORTAL_SUPERVISOR_AUTH", expectStatus: [403] },
+    { label: "Support blocked from executing a refund (live)", method: "POST", path: "/portal/refunds/00000000-0000-0000-0000-000000000000/execute", authEnv: "PORTAL_SUPPORT_AUTH", expectStatus: [403] },
+    { label: "Support blocked from the payout queue (live)", method: "GET", path: "/portal/payouts?status=queued", authEnv: "PORTAL_SUPPORT_AUTH", expectStatus: [403] },
+    { label: "Supervisor gets not-found for another project's QC (live)", method: "GET", path: "/portal/projects/00000000-0000-0000-0000-000000000000/qc", authEnv: "PORTAL_SUPERVISOR_AUTH", expectStatus: [403, 404] },
+    { label: "Supervisor blocked from the verification queue (live)", method: "GET", path: "/portal/verifications?status=submitted", authEnv: "PORTAL_SUPERVISOR_AUTH", expectStatus: [403] },
   ];
   for (const tc of cases) {
-    const auth = process.env[tc.cookieEnv];
-    if (!auth) continue;
-    const headers: Record<string, string> = { Accept: "application/json", "X-Requested-With": "XMLHttpRequest" };
+    const auth = process.env[tc.authEnv] ?? "";
+    const headers: Record<string, string> = { Accept: "application/json", "Content-Type": "application/json", "X-Requested-With": "XMLHttpRequest" };
     if (auth.startsWith("Bearer ")) headers.Authorization = auth;
     else headers.Cookie = auth;
-    const res = await fetch(`${baseUrl}${tc.path}`, { method: tc.method, headers });
+    const res = await fetch(`${baseUrl}${tc.path}`, { method: tc.method, headers, ...(tc.method === "POST" ? { body: "{}" } : {}) });
     assert(tc.expectStatus.includes(res.status), `${tc.label} returned ${res.status}`);
   }
 }
@@ -130,16 +176,15 @@ async function runLivePermissionMatrix() {
 async function main() {
   await runLivePermissionMatrix();
 
-  // SP-14: Support still blocked from QQD-or-Supervisor actions like deliver/offer
+  // SP-14: Support stays blocked from offers, with the exact role error (not any throw).
   const inProg = db.read.projects("op-meera").find((pr) => pr.status === "in_progress");
+  assert(Boolean(inProg), "Seed has an in-progress project for the offer check");
   if (inProg) {
-    let supportOfferBlocked = false;
-    try {
-      db.sendOffer(inProg.id, { doer_id: "d-1001", discipline: inProg.category, scope_note: "Attempt", payout_amount_inr: 50_000, required_module_id: null }, "op-devika");
-    } catch {
-      supportOfferBlocked = true;
-    }
-    assert(supportOfferBlocked, "Support remains blocked from QQD/Supervisor offer action");
+    expectThrows(
+      () => db.sendOffer(inProg.id, { doer_id: "d-1001", discipline: inProg.category, scope_note: "Attempt", payout_amount_inr: 50_000, required_module_id: null, as_additional_part: false }, "op-devika"),
+      "Support blocked from the offer action",
+      "Only the assigned supervisor or QQD can do this.",
+    );
   }
 
   console.log(`\n=================================================`);

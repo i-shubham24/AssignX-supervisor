@@ -8,13 +8,12 @@ import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
 import { CategoryBadge, Code, Pill, SideTag } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
-import { CATEGORIES, SLA } from "@/lib/config";
+import { CATEGORIES, HELD_REASON_LABEL, SLA } from "@/lib/config";
 import { formatTime } from "@/lib/datetime";
 import { useModerationRealtime } from "@/lib/realtime";
 import { cn } from "@/lib/cn";
+import { env } from "@/lib/env";
 import type { HeldItem } from "@/types/domain";
-
-const REASON = { contact_details: "Contact details", identity_reveal: "Identity reveal" } as const;
 
 /**
  * Held messages awaiting a decision (PRD 6.3, 13.5). Actionable by Supervisor,
@@ -27,7 +26,10 @@ export default function ModerationPage() {
   const held = useHeld();
   const projects = useProjects();
   const mineIds = new Set((projects.data ?? []).filter((p) => p.supervisor_id === me.id).map((p) => p.id));
-  const items = (held.data ?? []).filter((h) => me.segment !== "supervisor" || mineIds.has(h.project.id));
+  // Live mode: the server already limits a supervisor's held queue to their own projects
+  // (chat.service getHeldQueue), and the portal project list may not be connected yet.
+  const serverScoped = env.backendMode === "rest";
+  const items = (held.data ?? []).filter((h) => serverScoped || me.segment !== "supervisor" || mineIds.has(h.project.id));
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
   const bulkDecide = useAction(
@@ -158,7 +160,7 @@ function HeldCard({ h, selected, onToggle }: { h: HeldItem; selected?: boolean; 
           />
         ) : null}
         <ShieldAlert className="h-4 w-4 text-warning-ink" aria-hidden="true" />
-        <span className="text-[13px] font-bold text-warning-ink">{m.held_reason ? REASON[m.held_reason] : "On hold"}</span>
+        <span className="text-[13px] font-bold text-warning-ink">{m.held_reason ? HELD_REASON_LABEL[m.held_reason] : "On hold"}</span>
         <Code>{h.project.code}</Code>
         <CategoryBadge category={h.project.category} short />
         <span className="truncate text-[12.5px] text-ink-muted">{h.project.title}</span>

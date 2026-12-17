@@ -21,6 +21,7 @@ import {
 import { normalizeCategorySlug } from "@/lib/rest-auth";
 import { PROJECT_STATUSES } from "@/lib/config";
 import { portalError } from "@/lib/user-error";
+import { CHAT_PAGE_SIZE } from "./message-pages";
 import type {
   Attachment,
   CategorySlug,
@@ -28,6 +29,7 @@ import type {
   HeldItem,
   HeldReason,
   Message,
+  MessagePage,
   MessageState,
   PortalNotification,
   Project,
@@ -59,11 +61,11 @@ interface NestMessage {
   };
   body: string;
   status: "sending" | "sent" | "in_review" | "blocked" | "held" | "removed";
-  heldReason?: HeldReason;
+  heldReason?: string;
   attachments?: NestAttachment[];
   createdAt: string;
   moderation?: {
-    heldReason?: HeldReason | null;
+    heldReason?: string | null;
     screeningNote?: string | null;
     moderatedAt?: string | null;
     moderatedBy?: { id: string; name?: string | null; role?: string } | null;
@@ -141,6 +143,15 @@ export function mapProjectStatus(raw?: string): ProjectStatus {
   throw portalError(`Unexpected project status from server: ${raw || "(empty)"}`);
 }
 
+const HELD_REASONS: readonly HeldReason[] = ["contact_details", "identity_reveal", "screening_unavailable"];
+
+/** Backend `HeldReason`, lowercased by the serializer. Unknown values show as a plain hold. */
+export function mapHeldReason(raw: unknown): HeldReason | null {
+  if (typeof raw !== "string") return null;
+  const v = raw.trim().toLowerCase();
+  return (HELD_REASONS as readonly string[]).includes(v) ? (v as HeldReason) : null;
+}
+
 function mapAttachment(a: NestAttachment): Attachment {
   return {
     id: a.id,
@@ -173,7 +184,7 @@ function mapNestMessage(m: NestMessage): Message {
     discipline: m.sender.role === "expert" ? categoryFromExpertLabel(m.sender.label) : null,
     body: m.body,
     state: mapMessageState(m.status),
-    held_reason: m.heldReason ?? m.moderation?.heldReason ?? null,
+    held_reason: mapHeldReason(m.heldReason ?? m.moderation?.heldReason ?? null),
     screen_note: m.moderation?.screeningNote ?? null,
     moderated_by: m.moderation?.moderatedBy?.name ?? m.moderation?.moderatedBy?.id ?? null,
     moderated_at: m.moderation?.moderatedAt ?? null,
@@ -184,19 +195,48 @@ function mapNestMessage(m: NestMessage): Message {
 
 const noopDemo = () => undefined as never;
 
-export async function fetchRestMessages(
+/**
+ * One page of chat history (PRD 13.6, SP-22). The first call sends no `before` and gets the
+ * newest `limit` messages; each older page sends the previous page's `nextCursor`.
+ */
+export async function fetchRestMessagePage(
   projectId: string,
   channel: Channel,
   before?: string | null,
-  limit = 100,
-): Promise<Message[]> {
+  limit = CHAT_PAGE_SIZE,
+): Promise<MessagePage> {
   const path =
     channel === "internal"
       ? `/api/projects/${encodeURIComponent(projectId)}/internal-messages`
       : `/api/projects/${encodeURIComponent(projectId)}/messages`;
   const query = `?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
   const res = await call<NestMessagesResponse>(GET(path + query), noopDemo);
-  return (res.messages ?? []).map(mapNestMessage);
+  const messages = (res.messages ?? []).map(mapNestMessage);
+  const hasMore = Boolean(res.hasMore && res.nextCursor);
+  return { messages, hasMore, nextCursor: hasMore ? (res.nextCursor ?? null) : null };
+}
+
+/** The newest `limit` messages only, for the held queue's context lines. */
+export async function fetchRestMessages(projectId: string, channel: Channel, before?: string | null, limit = 100): Promise<Message[]> {
+  return (await fetchRestMessagePage(projectId, channel, before, limit)).messages;
+}
+
+/**
+ * Maps a Socket.IO chat payload. `message:new` and `message:updated` carry the serialized
+ * message (chat.service publishVisible / publishHeld / publishModeration); anything that
+ * does not look like one returns null and the caller refetches instead.
+ */
+export function mapRestSocketMessage(payload: unknown): Message | null {
+  const p = payload as Partial<NestMessage> | null;
+  if (!p || typeof p !== "object") return null;
+  if (typeof p.id !== "string" || typeof p.projectId !== "string" || typeof p.createdAt !== "string") return null;
+  if (p.channel !== "client" && p.channel !== "internal") return null;
+  if (!p.sender || typeof p.sender !== "object" || typeof p.body !== "string") return null;
+  try {
+    return mapNestMessage(p as NestMessage);
+  } catch {
+    return null;
+  }
 }
 
 /** Backend discipline words (chat.constants CATEGORY_DISCIPLINE) to PRD categories. */
@@ -355,22 +395,53 @@ export async function sendRestMessage(
   return mapNestMessage(created);
 }
 
+/** One raw row of `GET /portal/messages/held` (chat.service.ts getHeldQueue). */
+export type NestHeldItem = NonNullable<NestHeldResponse["items"]>[number];
+
+/**
+ * Maps one held row. Status is optional: the backend selects only id, projectCode, title
+ * and category for the project, so a missing status is "unknown", never an error (SP-17).
+ * Returns null for a row that cannot be shown, so one bad row never breaks the queue.
+ */
+export function mapRestHeldItem(item: NestHeldItem): HeldItem | null {
+  try {
+    if (!item?.project?.id || !item.message?.id) return null;
+    let status: ProjectStatus | null = null;
+    if (item.project.status) {
+      try {
+        status = mapProjectStatus(item.project.status);
+      } catch {
+        status = null;
+      }
+    }
+    return {
+      message: mapNestMessage(item.message),
+      project: {
+        id: item.project.id,
+        code: item.project.projectCode ?? item.project.code ?? item.project.id,
+        title: item.project.title ?? "Project",
+        category: normalizeCategorySlug(item.project.category),
+        status,
+      },
+      context: [],
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchRestHeld(): Promise<HeldItem[]> {
   const res = await call<NestHeldResponse>(GET("/api/portal/messages/held"), noopDemo);
-  const rawItems = res.items ?? [];
-  const baseItems: HeldItem[] = rawItems.map((item) => ({
-    message: mapNestMessage(item.message),
-    project: {
-      id: item.project.id,
-      code: item.project.projectCode ?? item.project.code ?? item.project.id,
-      title: item.project.title ?? "Project",
-      category: normalizeCategorySlug(item.project.category),
-      status: mapProjectStatus(item.project.status),
-    },
-    context: [],
-  }));
+  const baseItems: HeldItem[] = [];
+  let skipped = 0;
+  for (const raw of res.items ?? []) {
+    const mapped = mapRestHeldItem(raw);
+    if (mapped) baseItems.push(mapped);
+    else skipped += 1;
+  }
+  if (skipped && import.meta.env.DEV) console.warn(`[portal] skipped ${skipped} held row(s) that could not be read`);
 
-  // SP-17 / PRD 13.4: fetch the prior 5 channel messages per project thread so moderators see context.
+  // PRD 13.4: fetch the prior 5 channel messages per project thread so moderators see context.
   const threadCache = new Map<string, Promise<Message[]>>();
   const loadThread = (projectId: string, channel: Channel) => {
     const key = `${projectId}:${channel}`;

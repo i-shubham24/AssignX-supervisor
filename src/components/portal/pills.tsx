@@ -1,5 +1,5 @@
 import { cn } from "@/lib/cn";
-import { CATEGORIES, STATUS, URGENCY, type Tone } from "@/lib/config";
+import { categoryMeta, STATUS, URGENCY, type Tone } from "@/lib/config";
 import type { CategorySlug, ProjectStatus, Urgency } from "@/types/domain";
 
 const TONE: Record<Tone, string> = {
@@ -62,8 +62,9 @@ const CATEGORY_TINT: Record<CategorySlug, string> = {
   other: "bg-neutral-bg text-neutral-ink",
 };
 
-export function CategoryBadge({ category, short = false, className }: { category: CategorySlug; short?: boolean; className?: string }) {
-  const c = CATEGORIES[category];
+/** `raw` is the config slug; a category added in config after this release shows its own name. */
+export function CategoryBadge({ category, raw, short = false, className }: { category: CategorySlug; raw?: string | null; short?: boolean; className?: string }) {
+  const c = categoryMeta(category, raw);
   return (
     <span className={cn("inline-flex h-[22px] shrink-0 items-center whitespace-nowrap rounded-md px-1.5 text-[11.5px] font-semibold", CATEGORY_TINT[category], className)}>
       {short ? c.short : c.label}

@@ -22,9 +22,23 @@ const RULES = [
   [/\s--\s/g, "a double hyphen standing in for a dash"],
 ];
 
+/** Spec and ticket IDs: PRJ-001, SP-14, FR-NT-003, BR-024, NFR-013, AC-21, "PRD BR-035". */
+const SPEC_ID = String.raw`\b(?:PRD\s+)?(?:PRJ|SPN?|BR|NFR|AC|FR-[A-Z]{2})-\d+\b`;
+
 const UI_RULES = [
-  [/["'`](?:[^"'`]*\b(?:PRJ|SP|FR-[A-Z]{2})-\d+\b[^"'`]*)["'`]/g, "an internal spec or ticket ID in UI text"],
+  // Inside a string literal.
+  [new RegExp(String.raw`["'\`][^"'\`]*` + SPEC_ID + String.raw`[^"'\`]*["'\`]`, "g"), "an internal spec or ticket ID in UI text"],
 ];
+
+/**
+ * JSX text: a spec ID on a line that is not a comment. Comments (// ..., /* ... *\/,
+ * {/* ... *\/} and JSDoc lines) may keep IDs for engineers.
+ */
+const JSX_ID = new RegExp(SPEC_ID);
+function stripComments(line) {
+  if (/^\s*(\*|\/\/|\/\*)/.test(line)) return "";
+  return line.replace(/\{\/\*.*?\*\/\}/g, "").replace(/\/\*.*?\*\//g, "").replace(/(^|[^:"'`])\/\/.*$/, "$1");
+}
 
 const findings = [];
 
@@ -39,12 +53,18 @@ function scanFile(full) {
         findings.push(`${full.replace(ROOT, ".")}:${index + 1}  contains ${label}`);
       }
     }
-    if (extname(full) === ".tsx" && full.includes("features")) {
+    if (extname(full) === ".tsx" && (full.includes("features") || full.includes("components"))) {
+      const code = stripComments(line);
+      let hit = false;
       for (const [pattern, label] of UI_RULES) {
         pattern.lastIndex = 0;
-        if (pattern.test(line)) {
+        if (pattern.test(code)) {
           findings.push(`${full.replace(ROOT, ".")}:${index + 1}  contains ${label}`);
+          hit = true;
         }
+      }
+      if (!hit && JSX_ID.test(code)) {
+        findings.push(`${full.replace(ROOT, ".")}:${index + 1}  contains an internal spec or ticket ID in UI text`);
       }
     }
   });

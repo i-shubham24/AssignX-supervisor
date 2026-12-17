@@ -60,7 +60,7 @@ function CaseCard({ v }: { v: VerificationCase }) {
   const [rejectOpen, setRejectOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
-  const decide = useAction((approve: boolean) => api.decideVerification(v.id, approve, reason, me.id), {
+  const decide = useAction((approve: boolean) => api.decideVerification(v.id, approve, reason, me.id, v.stage), {
     success: (_r, approve) => (approve ? `${v.doer_code} verified at Level 1.` : "Rejected. The doer will see your reason."),
   });
 

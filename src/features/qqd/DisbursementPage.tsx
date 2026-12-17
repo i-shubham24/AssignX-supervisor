@@ -10,7 +10,8 @@ import { Field, Input } from "@/components/ui/field";
 import { Dialog, DialogContent, Tip } from "@/components/ui/overlay";
 import { KpiStrip } from "@/features/overview/widgets";
 import { CATEGORIES, RESERVE_PERCENT_OF_MARGIN, SLA, TDS_THRESHOLD_INR } from "@/lib/config";
-import { formatInr, sumMinor } from "@/lib/money";
+import { formatInr, parseMajorToMinor, sumMinor } from "@/lib/money";
+import { env } from "@/lib/env";
 import { formatDate, formatDateTime, formatRelative } from "@/lib/datetime";
 import { useDisbursementsRealtime } from "@/lib/realtime";
 import type { AttentionRefund, DisbursementItem, DisbursementLine, SupervisorDisbursementLine } from "@/types/domain";
@@ -72,10 +73,15 @@ function AttentionSection({ data }: { data: NonNullable<ReturnType<typeof usePay
   const [cbRupees, setCbRupees] = useState("");
   const [cbRef, setCbRef] = useState("");
   const [cbReason, setCbReason] = useState("");
-  const retryDoer = useAction((id: string) => api.executePayout(id, me.id), { success: "Retried transfer." });
+  const retryDoer = useAction((id: string) => api.retryPayout(id, me.id), { success: "Retried transfer." });
   const retrySup = useAction((projectId: string) => api.paySupervisor(projectId, me.id), { success: "Retried supervisor transfer." });
   const chargebackAction = useAction(
-    () => api.recordChargeback(cbProjectId, Math.round(Number(cbRupees) * 100), cbRef.trim(), cbReason.trim(), me.id),
+    () => {
+      // Exact paise from the typed rupees, never through floating point.
+      const amount = parseMajorToMinor(cbRupees);
+      if (amount === null || amount <= 0) throw new Error("PORTAL: Enter the chargeback amount in rupees, for example 1250.50.");
+      return api.recordChargeback(cbProjectId, amount, cbRef.trim(), cbReason.trim(), me.id);
+    },
     {
       success: "Chargeback recorded against held reserve.",
       onSuccess: () => {
@@ -104,7 +110,11 @@ function AttentionSection({ data }: { data: NonNullable<ReturnType<typeof usePay
     <Panel
       className="mt-5"
       title="Retry queue and reserves"
-      sub={`Held reserve: ${formatInr(data.reserves.held_inr)}, released: ${formatInr(data.reserves.released_inr)}${data.reserves.next_release_at ? `, next unlock ${formatDate(data.reserves.next_release_at)}` : ""}`}
+      sub={
+        data.reserves
+          ? `Held reserve: ${formatInr(data.reserves.held_inr)}, released: ${formatInr(data.reserves.released_inr)}${data.reserves.next_release_at ? `, next unlock ${formatDate(data.reserves.next_release_at)}` : ""}`
+          : "Reserve totals are not available here yet."
+      }
       actions={
         <Button size="xs" variant="outline" onClick={() => setCbOpen(true)}>
           Record chargeback
@@ -195,7 +205,7 @@ function AttentionSection({ data }: { data: NonNullable<ReturnType<typeof usePay
                 <Button
                   variant="primary"
                   loading={chargebackAction.isPending}
-                  disabled={!cbProjectId || !(Number(cbRupees) > 0) || cbRef.trim().length < 4 || cbReason.trim().length < 8}
+                  disabled={!cbProjectId || !((parseMajorToMinor(cbRupees) ?? 0) > 0) || cbRef.trim().length < 4 || cbReason.trim().length < 8}
                   onClick={() => chargebackAction.mutate(undefined)}
                 >
                   Record chargeback
@@ -296,6 +306,24 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
   );
 }
 
+/**
+ * Paying needs a fresh authenticator check on the server before money moves. Until the
+ * backend has that step-up check, live mode keeps the pay buttons off (see BACKEND-ASKS).
+ */
+const PAYOUTS_LIVE = env.demoMode;
+
+function PayLater() {
+  return (
+    <Tip content="Paying from the portal needs a fresh authenticator check that is not available yet.">
+      <span>
+        <Button size="sm" variant="outline" disabled>
+          <ShieldCheck /> Pay
+        </Button>
+      </span>
+    </Tip>
+  );
+}
+
 function LineRow({ l }: { l: DisbursementLine }) {
   const me = useMe();
   const { verifyStepUp } = useSession();
@@ -309,7 +337,8 @@ function LineRow({ l }: { l: DisbursementLine }) {
         setStepUpErr("Invalid authenticator code. Try again.");
         throw new Error("PORTAL: Invalid authenticator code.");
       }
-      return api.executePayout(l.payout_id ?? l.project_doer_id, me.id);
+      // The confirmed net amount guards against paying a figure the screen no longer shows.
+      return api.executePayout(l.payout_id ?? l.project_doer_id, me.id, undefined, l.net_inr);
     },
     {
       success: `Paid ${l.doer_code} ${formatInr(l.net_inr)}.`,
@@ -346,7 +375,9 @@ function LineRow({ l }: { l: DisbursementLine }) {
         )}
       </td>
       <td className="px-5 py-3 text-right">
-        {l.status === "queued" || l.status === "failed" ? (
+        {(l.status === "queued" || l.status === "failed") && !PAYOUTS_LIVE ? (
+          <PayLater />
+        ) : l.status === "queued" || l.status === "failed" ? (
           <>
             <Button size="sm" variant={l.status === "failed" ? "outline" : "primary"} onClick={() => setStepUpOpen(true)}>
               {l.status === "failed" ? <><RotateCw /> Retry</> : <><ShieldCheck /> Pay</>}
@@ -443,7 +474,9 @@ function SupervisorRow({ projectId, line }: { projectId: string; line: Superviso
         )}
       </td>
       <td className="px-5 py-3 text-right">
-        {line.status === "queued" || line.status === "failed" ? (
+        {(line.status === "queued" || line.status === "failed") && !PAYOUTS_LIVE ? (
+          <PayLater />
+        ) : line.status === "queued" || line.status === "failed" ? (
           <>
             <Button size="sm" variant={line.status === "failed" ? "outline" : "primary"} onClick={() => setStepUpOpen(true)}>
               {line.status === "failed" ? <><RotateCw /> Retry</> : <><ShieldCheck /> Pay</>}

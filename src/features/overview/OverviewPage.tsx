@@ -342,7 +342,7 @@ function QqdOverview() {
                     <CategoryBadge category={p.category} short />
                     <span className="min-w-0 flex-1 basis-40 truncate text-[13.5px] font-semibold">{p.title}</span>
                     {p.urgency !== "standard" ? <Pill tone={URGENCY[p.urgency].tone} dot={false}>{URGENCY[p.urgency].label}</Pill> : null}
-                    <SlaClock since={p.created_at} target={SLA.quote.target} escalate={SLA.quote.escalate} />
+                    <SlaClock since={p.requeued_at ?? p.created_at} target={SLA.quote.target} escalate={SLA.quote.escalate} />
                   </Link>
                 </li>
               ))}

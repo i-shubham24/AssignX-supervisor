@@ -45,7 +45,11 @@ function Composer({ p }: { p: Project }) {
   // INR only for now (PM decision).
   const currency = QUOTE_CURRENCY;
 
-  const isPaidRevisionTarget = p.status === "delivered" && (p.revision_count >= FREE_REVISIONS || Boolean(p.paid_revision_pending));
+  // A paid change (PRD 9.4) is its own record; the original quote never changes.
+  const openChange = (p.change_requests ?? []).find((c) => c.status === "awaiting_quote" || c.status === "quoted") ?? null;
+  const changeQuoted = openChange?.status === "quoted" && !changing;
+  const isPaidRevisionTarget =
+    p.status === "delivered" && !changeQuoted && (p.revision_count >= FREE_REVISIONS + (p.extra_free_revisions ?? 0) || Boolean(openChange));
 
   const recategorize = useAction(
     () => api.changeProjectCategory(p.id, nextCategory, me.id),
@@ -61,7 +65,7 @@ function Composer({ p }: { p: Project }) {
       const minor = parseMajorToMinor(amount);
       if (minor === null || minor <= 0) throw new Error("PORTAL: Enter the quote in INR, for example 12000.");
       const payload = { amount: minor, currency, delivery_duration_hours: Number(duration), note };
-      return isPaidRevisionTarget ? api.sendPaidRevisionQuote(p.id, payload, me.id) : api.sendQuote(p.id, payload, me.id);
+      return isPaidRevisionTarget ? api.sendPaidRevisionQuote(p.id, payload, me.id) : api.sendQuote(p.id, payload, me.id, undefined, p.quote_version ?? 0);
     },
     { success: () => (isPaidRevisionTarget ? "Paid revision quote sent to the client." : p.status === "awaiting_payment" ? "Quote updated. The client is told." : "Quote sent to the client."), onSuccess: () => setChanging(false) },
   );
@@ -77,7 +81,7 @@ function Composer({ p }: { p: Project }) {
 
   const expired = p.status === "awaiting_payment" && p.quote_expires_at !== null && new Date(p.quote_expires_at).getTime() <= Date.now();
   const cancelledExpired = p.status === "cancelled" && p.cancellation_reason === "quote_expired";
-  const quoted = p.status !== "awaiting_quote" && !isPaidRevisionTarget && !changing;
+  const quoted = p.status !== "awaiting_quote" && !isPaidRevisionTarget && !changing && !changeQuoted;
 
   return (
     <>
@@ -86,10 +90,10 @@ function Composer({ p }: { p: Project }) {
         eyebrow={
           <>
             <Code>{p.code}</Code>
-            <CategoryBadge category={p.category} />
+            <CategoryBadge category={p.category} raw={p.category_raw} />
             <UrgencyPill urgency={p.urgency} />
             <StatusPill status={p.status} />
-            {!quoted ? <SlaClock since={p.created_at} target={SLA.quote.target} escalate={SLA.quote.escalate} /> : null}
+            {!quoted ? <SlaClock since={p.requeued_at ?? p.created_at} target={SLA.quote.target} escalate={SLA.quote.escalate} /> : null}
           </>
         }
         title={p.title}
@@ -100,7 +104,7 @@ function Composer({ p }: { p: Project }) {
         <div className="min-w-0 space-y-4">
           <Panel title="Task details">
             <p className="prose-plain text-[14px] leading-relaxed text-ink-2">{p.description}</p>
-            {(isOutOfScopeCategory(p.category) || /\b(homework|assignment|coursework|exam|dissertation|thesis|essay)\b/i.test(`${p.title} ${p.description}`)) ? (
+            {(p.out_of_scope || isOutOfScopeCategory(p.category_raw) || /\b(homework|assignment|coursework|exam|dissertation|thesis|essay)\b/i.test(`${p.title} ${p.description}`)) ? (
               <div className="mt-3 flex items-start gap-2 rounded-xl border border-warning-dot/40 bg-warning-bg p-3 text-xs font-medium text-warning-ink">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Possible out-of-scope academic or security request. Review and decline if it breaches service terms.</span>
@@ -223,7 +227,30 @@ function Composer({ p }: { p: Project }) {
             )}
           </Panel>
 
-          {quoted ? (
+          {changeQuoted && openChange ? (
+            <Panel title="Paid change quote sent" tone="client">
+              <KeyValue
+                items={[
+                  { k: "Change quote", v: openChange.quote_amount_inr !== null ? formatInr(openChange.quote_amount_inr) : "" },
+                  { k: "Delivery", v: openChange.delivery_duration_hours ? hoursToLabel(openChange.delivery_duration_hours) : "" },
+                  { k: "Original quote", v: p.quote_amount_inr !== null ? `${formatInr(p.quote_amount_inr)} (unchanged)` : "" },
+                ]}
+              />
+              <p className="mt-3 text-xs text-ink-3">{openChange.details}</p>
+              <div className="mt-4 flex flex-wrap gap-2">
+                <Button variant="primary" onClick={() => setChanging(true)}>Change this quote</Button>
+                <Button asChild variant="outline">
+                  <Link to={`/projects/${p.id}`}>Open project <ArrowRight /></Link>
+                </Button>
+              </div>
+              {env.demoMode ? (
+                <DemoNote className="mt-3">
+                  Simulate:
+                  <Button size="xs" variant="outline" loading={pay.isPending} onClick={() => pay.mutate(undefined)}>Client pays the change</Button>
+                </DemoNote>
+              ) : null}
+            </Panel>
+          ) : quoted ? (
             <Panel title={expired ? "Quote expired" : cancelledExpired ? "Cancelled: quote expired" : "Quote sent"} tone={expired || cancelledExpired ? "warning" : "client"}>
               <KeyValue
                 items={[

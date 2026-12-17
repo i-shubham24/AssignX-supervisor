@@ -1,5 +1,7 @@
 # Supervisor Portal: backend contract
 
+> **Live mode now follows backend-tickets.md.** The request and response shapes the portal sends in live mode are in `src/api/contract.ts` (one builder and one mapper per ticket call, camelCase, exactly the ticket body). `scripts/qa-phase7-contract.ts` checks every call against the ticket JSON. Calls no ticket covers fail as "not connected yet" and are listed in [BACKEND-ASKS.md](BACKEND-ASKS.md). The endpoint table below is the older demo description and is kept for the reference behaviour only; where it differs from `contract.ts`, `contract.ts` wins.
+
 This is the handoff for the backend team. Every screen talks to `src/api/portal.ts`, and each function there names the endpoint it stands for. In demo mode an in-memory store answers (`src/demo/db.ts`). With `VITE_DEMO_MODE=false`, requests route directly to the team's NestJS backend (`VITE_API_BASE_URL`, e.g. `http://localhost:3000/api/v1`) and Socket.IO `/chat` gateway, with `src/api/rest-adapter.ts` translating already-live `assignX-backend` modules (`chat`, `moderation`, `notifications`). See [BACKEND-ALIGNMENT.md](BACKEND-ALIGNMENT.md) for current integration status across `assignX-backend`, `assign-X`, `Dolancer`, and `Dolancer-backend`.
 
 **How to use this file**
@@ -16,7 +18,7 @@ Money is integer minor units. Fields ending `_inr` are INR paise. `quote_amount`
 | `fetchProjects`, `fetchStalled` | `GET /api/portal/queues/:queue`, `/queues/stalled` | All | Queue partitions must match `src/features/projects/queues.ts`; `stalled` backed by 15m server cron (`SP-05`) |
 | `fetchAuditLog` | `GET /api/portal/audit` | QQD | Append-only audit stream covering quotes, payouts, refunds, chargebacks, declines, moderation, and role changes (`SP-07`) |
 | `fetchProject` | `GET /api/portal/projects/:id` | Scoped | 404 for anything outside the caller's scope, never 403 |
-| `fetchMessages` | `GET /api/portal/projects/:id/messages?channel=` | Scoped | Includes held and removed messages for staff (FR-CH-012) |
+| `fetchMessagePage` | `GET /api/projects/:id/messages` or `/internal-messages` `?limit=50&before=<nextCursor>` | Scoped | Pages of 50, newest first (SP-22); includes held and removed messages for staff (FR-CH-012) |
 | `fetchHeld` | `GET /api/portal/queues/moderation` | All | Supervisor: own projects only |
 | `fetchDoers`, `fetchDoer`, `fetchDoerProjects` | `GET /api/portal/doers[/:id[/projects]]` | Supervisor, QQD | |
 | `fetchTickets`, `fetchTicket` | `GET /api/portal/tickets`, `/tickets/:id` | Support, QQD; supervisor own projects | Pending backend route |

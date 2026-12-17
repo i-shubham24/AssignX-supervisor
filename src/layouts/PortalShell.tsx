@@ -54,7 +54,7 @@ export function PortalShell() {
   }, [location.pathname]);
 
   return (
-    <div className={cn("flex h-dvh min-w-[1280px] overflow-x-auto overflow-y-hidden bg-canvas", env.demoInProduction && "pt-8")}>
+    <div className={cn("flex h-dvh overflow-hidden bg-canvas", env.demoInProduction && "pt-8")}>
       <aside className="hidden lg:flex" aria-label="Main menu">
         <Sidebar />
       </aside>

@@ -22,11 +22,12 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useAction, useHeld, useMessages, useOperators, useProject, useRefunds } from "@/api/hooks";
+import { useAction, useHeld, useMessagePages, useOperators, useProject, useRefunds } from "@/api/hooks";
+import { flattenMessagePages } from "@/api/message-pages";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import type { Project, ProjectDoer, RefundRequest } from "@/types/domain";
-import { effectivePayout, projectMargin, revenueSplit } from "@/lib/margin";
+import { doerPoolLeft, effectivePayout, projectMargin, revenueSplit } from "@/lib/margin";
 import { parseMajorToMinor } from "@/lib/money";
 import { detectBriefPii } from "@/lib/input-safety";
 import { triggerFileDownload } from "@/lib/attachment-files";
@@ -78,7 +79,7 @@ export default function ProjectWorkspace() {
         eyebrow={
           <>
             <Code>{p.code}</Code>
-            <CategoryBadge category={p.category} />
+            <CategoryBadge category={p.category} raw={p.category_raw} />
             {p.chat_only ? null : <UrgencyPill urgency={p.urgency} />}
             <StatusPill status={p.status} />
             {p.flag_count ? <Pill tone="danger"><Flag className="h-3 w-3" /> {p.flag_count}/3 flags</Pill> : null}
@@ -167,7 +168,9 @@ function ChatOnlyPanel({ p }: { p: Project }) {
 }
 
 function ThreadTab({ active, onClick, side, project }: { active: boolean; onClick: () => void; side: "client" | "internal"; project: Project }) {
-  const { data = [] } = useMessages(project.id, side);
+  // Counts what is loaded; "+" means older pages are still on the server (SP-22).
+  const pages = useMessagePages(project.id, side);
+  const count = flattenMessagePages(pages.data).filter((m) => m.sender_role !== "system").length;
   const held = useHeld().data?.filter((h) => h.project.id === project.id && h.message.channel === side).length ?? 0;
   const isClient = side === "client";
   return (
@@ -182,7 +185,7 @@ function ThreadTab({ active, onClick, side, project }: { active: boolean; onClic
     >
       {isClient ? <MessageSquare className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
       {isClient ? "Client chat" : "Doer chat"}
-      <span className="tabular rounded-full bg-surface px-1.5 text-[11px] text-ink-3 ring-1 ring-line-card">{data.filter((m) => m.sender_role !== "system").length}</span>
+      <span className="tabular rounded-full bg-surface px-1.5 text-[11px] text-ink-3 ring-1 ring-line-card">{count}{pages.hasNextPage ? "+" : ""}</span>
       {held ? <span className="tabular rounded-full bg-warning-dot px-1.5 text-[11px] text-white">{held} on hold</span> : null}
     </button>
   );
@@ -196,7 +199,10 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
   const [progressOpen, setProgressOpen] = useState(false);
   const [snapshotOpen, setSnapshotOpen] = useState(false);
   const [liveDocOpen, setLiveDocOpen] = useState(false);
-  const pool = useAction(() => api.openToPool(p.id, me.id), { success: "Opened to qualified doers." });
+  // QQD shares sourcing, payout amount, quality check and delivery with the supervisor
+  // (PRD 4.2). Doing the work, client progress and workspace links stay with the supervisor.
+  const ownsWork = canAct && me.segment === "supervisor";
+  const pool = useAction(() => api.openToPool(p.id, me.id, { payout_amount_inr: doerPoolLeft(p), discipline: p.category, scope_note: p.doer_brief ?? "" }), { success: "Opened to qualified doers." });
   const self = useAction(() => api.selfAssign(p.id, me.id), { success: "You are doing this one yourself." });
   const release = useAction(() => api.releasePayout(p.id, me.id), { success: "Payout sent to QQD." });
   const submit = useAction(() => api.demo.doerSubmits(p.id), { success: "Demo: doer marked the work done." });
@@ -256,9 +262,11 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
             <Button disabled={!unlocked || p.in_open_pool} loading={pool.isPending} onClick={() => pool.mutate(undefined)}>
               <Users /> {p.in_open_pool ? "In the open pool" : "Open pool"}
             </Button>
-            <Button variant="ghost" disabled={!unlocked || open.length > 0} loading={self.isPending} onClick={() => self.mutate(undefined)}>
-              Do it myself
-            </Button>
+            {ownsWork ? (
+              <Button variant="ghost" disabled={!unlocked || open.length > 0} loading={self.isPending} onClick={() => self.mutate(undefined)}>
+                Do it myself
+              </Button>
+            ) : null}
           </div>
         ) : null}
         {canAct && !unlocked ? (
@@ -275,7 +283,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
     return (
       <Panel title="You're doing this one" tone="warning" actions={p.deadline_utc ? <SlaClock deadline={p.deadline_utc} warnWithin={24 * HOUR} /> : null}>
         <p className="text-sm text-ink-muted">Keep the client updated. When the work is ready, send it to quality check.</p>
-        {canAct ? (
+        {ownsWork ? (
           <div className="mt-3 flex flex-wrap gap-2">
             <Button variant="primary" loading={submitOwn.isPending} onClick={() => submitOwn.mutate(undefined)}>
               <ClipboardCheck /> Send to quality check
@@ -308,7 +316,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
         {snapshotDue ? (
           <div className="mb-3 flex items-center gap-2 rounded-xl border border-warning-dot/30 bg-warning-bg px-3 py-2 text-xs font-semibold text-warning-ink">
             <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-            Snapshot cadence overdue (48h rule, PRD BR-019). Post a fresh progress image for the client.
+            No snapshot for 48 hours. Post a fresh progress image for the client.
           </div>
         ) : null}
         <div className="flex items-end justify-between gap-4">
@@ -324,7 +332,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
             </p>
           </div>
         </div>
-        {canAct ? (
+        {ownsWork ? (
           <div className="mt-4 flex flex-wrap gap-2">
             <Button variant="primary" onClick={() => setProgressOpen(true)}>
               <TrendingUp /> Update progress
@@ -522,7 +530,7 @@ function TeamPanel({ p, canAct }: { p: Project; canAct: boolean }) {
                     ) : (
                       <span className="flex-1 font-semibold text-warning-ink">No working link. The doer is blocked.</span>
                     )}
-                    {canAct ? (
+                    {canAct && me.segment === "supervisor" ? (
                       <Button size="xs" variant={d.working_link ? "ghost" : "primary"} onClick={() => setLinkFor(d)}>
                         {d.working_link ? "Change" : "Set link"}
                       </Button>
@@ -911,7 +919,7 @@ function LiabilityPanel({ p, canAct }: { p: Project; canAct: boolean }) {
     () => {
       if (!pending || !decision) throw new Error("PORTAL: Choose one option.");
       const partialInr = decision === "partial" ? parseMajorToMinor(partial) : null;
-      return api.decideLiability(pending.id, decision, reason, partialInr, me.id);
+      return api.decideLiability(pending.id, decision, reason, partialInr, me.id, { projectId: p.id, doers: p.doers.filter(isActiveDoer) });
     },
     { success: "Saved. QQD can now refund." },
   );

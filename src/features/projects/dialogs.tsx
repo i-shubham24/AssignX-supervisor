@@ -19,7 +19,7 @@ export function WorkingLinkDialog({ assignment, open, onOpenChange }: { assignme
   const check = url.trim() ? checkWorkspaceUrl(url) : null;
   // Allocated from the anonymous login pool when the doer accepted (PRD 11.2).
   const identity = assignment.workspace_identity ?? "a workspace login from the pool";
-  const save = useAction(() => api.setWorkingLink(assignment.id, url, me.id), {
+  const save = useAction(() => api.setWorkingLink(assignment.id, url, me.id, { projectId: assignment.project_id, workspaceIdentityId: assignment.workspace_identity_id ?? null }), {
     success: `Working link saved. ${assignment.doer_code} can start.`,
     onSuccess: () => onOpenChange(false),
   });
