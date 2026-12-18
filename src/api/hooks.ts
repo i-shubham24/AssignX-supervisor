@@ -15,6 +15,8 @@ export const keys = {
   project: (id: string, actor: string) => ["portal", "project", id, actor] as const,
   messages: (id: string, channel: Channel) => ["portal", "messages", id, channel] as const,
   held: ["portal", "held"] as const,
+  /** Under "held" so anything that refreshes the queue refreshes the counts. */
+  heldStats: ["portal", "held", "stats"] as const,
   doers: ["portal", "doers"] as const,
   doer: (id: string) => ["portal", "doer", id] as const,
   doerProjects: (id: string, actor: string) => ["portal", "doer-projects", id, actor] as const,
@@ -65,6 +67,7 @@ export const messagePagesOptions = (id: string, channel: Channel) =>
   });
 export const useMessagePages = (id: string, channel: Channel) => useInfiniteQuery({ ...messagePagesOptions(id, channel), ...FAST_LIVE });
 export const useHeld = () => useQuery({ queryKey: keys.held, queryFn: api.fetchHeld, ...FAST_LIVE });
+export const useHeldStats = () => useQuery({ queryKey: keys.heldStats, queryFn: api.fetchHeldStats, ...FAST_LIVE });
 export const useDoers = () => useQuery({ queryKey: keys.doers, queryFn: api.fetchDoers });
 export const useProjectHistory = (id: string) => {
   const actor = useActor();

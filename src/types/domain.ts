@@ -373,6 +373,23 @@ export interface HeldItem {
   project: Pick<Project, "id" | "code" | "title" | "category"> & { status?: ProjectStatus | null };
   /** The five messages before it, for context. */
   context: Message[];
+  /** Minutes held, by the server's clock (live only). */
+  waiting_minutes?: number;
+}
+
+/** `GET /portal/messages/held/stats`: the moderation queue at a glance. */
+export interface HeldStats {
+  count: number;
+  oldestAgeSeconds: number | null;
+  /** Held past the 15 minute SLA. */
+  overdueCount: number;
+  byReason: { contact_details: number; identity_reveal: number; screening_unavailable: number };
+}
+
+/** One row of a bulk moderation: ok, or why that message failed. */
+export interface BulkModerationResult {
+  count: number;
+  failed: Array<{ id: string; message: string }>;
 }
 
 /* ------------------------------------------------------------------ */

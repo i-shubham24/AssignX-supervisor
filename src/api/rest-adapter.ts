@@ -26,8 +26,10 @@ import type {
   Attachment,
   CategorySlug,
   Channel,
+  BulkModerationResult,
   HeldItem,
   HeldReason,
+  HeldStats,
   Message,
   MessagePage,
   MessageState,
@@ -439,6 +441,7 @@ export function mapRestHeldItem(item: NestHeldItem): HeldItem | null {
         status,
       },
       context: [],
+      ...(typeof item.waitingMinutes === "number" ? { waiting_minutes: item.waitingMinutes } : {}),
     };
   } catch {
     return null;
@@ -489,16 +492,56 @@ export async function moderateRestMessage(messageId: string, decision: "approve"
   );
 }
 
-export async function moderateRestMessagesBulk(
-  messageIds: string[],
-  decision: "approve" | "remove",
-): Promise<{ count: number }> {
-  const settled = await Promise.allSettled(messageIds.map((id) => moderateRestMessage(id, decision)));
-  const count = settled.filter((r) => r.status === "fulfilled").length;
-  if (count === 0 && messageIds.length > 0) {
-    throw portalError("Could not update the selected messages. Try again.");
+/** The backend's limit per bulk request (BULK_MODERATE_MAX). */
+export const BULK_MODERATE_MAX = 50;
+
+interface NestBulkResponse {
+  results?: Array<{ id: string; ok: boolean; error?: { status?: number; message?: string } }>;
+}
+
+/** Maps `{ results }` (one per id, in order) to a count and the per-id failures. */
+export function mapBulkResult(res: NestBulkResponse): BulkModerationResult {
+  const results = res.results ?? [];
+  return {
+    count: results.filter((r) => r.ok).length,
+    failed: results
+      .filter((r) => !r.ok)
+      .map((r) => ({
+        id: r.id,
+        message: r.error?.status === 409 ? "Already handled by someone else." : r.error?.message || "Could not update this message.",
+      })),
+  };
+}
+
+/** `POST /portal/messages/moderate`, in batches of 50. One failing id never stops the rest. */
+export async function moderateRestMessagesBulk(messageIds: string[], decision: "approve" | "remove"): Promise<BulkModerationResult> {
+  const total: BulkModerationResult = { count: 0, failed: [] };
+  for (let i = 0; i < messageIds.length; i += BULK_MODERATE_MAX) {
+    const ids = messageIds.slice(i, i + BULK_MODERATE_MAX);
+    const res = await call<NestBulkResponse>(POST("/api/portal/messages/moderate"), noopDemo, { body: { ids, action: decision } });
+    const part = mapBulkResult(res);
+    total.count += part.count;
+    total.failed.push(...part.failed);
   }
-  return { count };
+  if (total.count === 0 && messageIds.length > 0) {
+    throw portalError(total.failed[0]?.message ?? "Could not update the selected messages. Try again.");
+  }
+  return total;
+}
+
+/** `GET /portal/messages/held/stats`. */
+export async function fetchRestHeldStats(): Promise<HeldStats> {
+  const res = await call<Partial<HeldStats>>(GET("/api/portal/messages/held/stats"), noopDemo);
+  return {
+    count: res.count ?? 0,
+    oldestAgeSeconds: res.oldestAgeSeconds ?? null,
+    overdueCount: res.overdueCount ?? 0,
+    byReason: {
+      contact_details: res.byReason?.contact_details ?? 0,
+      identity_reveal: res.byReason?.identity_reveal ?? 0,
+      screening_unavailable: res.byReason?.screening_unavailable ?? 0,
+    },
+  };
 }
 
 export async function fetchRestNotifications(): Promise<PortalNotification[]> {

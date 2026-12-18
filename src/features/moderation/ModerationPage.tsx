@@ -1,8 +1,9 @@
 import { useState } from "react";
+import { toast } from "sonner";
 import { Link } from "react-router-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, ExternalLink, ShieldAlert, ShieldCheck, Trash2 } from "lucide-react";
-import { useAction, useHeld, useProjects } from "@/api/hooks";
+import { useAction, useHeld, useHeldStats, useProjects } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
@@ -24,6 +25,7 @@ export default function ModerationPage() {
   const me = useMe();
   useModerationRealtime();
   const held = useHeld();
+  const stats = useHeldStats();
   const projects = useProjects();
   const mineIds = new Set((projects.data ?? []).filter((p) => p.supervisor_id === me.id).map((p) => p.id));
   // Live mode: the server already limits a supervisor's held queue to their own projects
@@ -36,7 +38,11 @@ export default function ModerationPage() {
     (decision: "approve" | "remove") => api.moderateMessagesBulk(Array.from(selected), decision, me.id),
     {
       success: (r, d) => (d === "approve" ? `Approved ${r.count} messages.` : `Removed ${r.count} messages.`),
-      onSuccess: () => setSelected(new Set()),
+      onSuccess: (r) => {
+        // Keep the ones that failed selected, and say why, so they can be tried again.
+        setSelected(new Set(r.failed.map((f) => f.id)));
+        if (r.failed.length) toast.error(`${r.failed.length} not updated. ${r.failed[0]!.message}`);
+      },
     },
   );
 
@@ -57,7 +63,7 @@ export default function ModerationPage() {
     <>
       <PageHeader
         title="Messages on hold"
-        sub={`${items.length} waiting. Recipients see nothing until you decide.`}
+        sub={`${items.length} waiting${stats.data?.overdueCount ? `, ${stats.data.overdueCount} past 15 minutes` : ""}. Recipients see nothing until you decide.`}
       />
       <div className="mb-4 grid grid-cols-1 gap-3 text-[12.5px] md:grid-cols-3">
         <Rule title="Approve" body="Delivered in its original order." />
@@ -145,9 +151,11 @@ function HeldCard({ h, selected, onToggle }: { h: HeldItem; selected?: boolean; 
     success: (_r, d) => (d === "approve" ? "Approved and delivered." : "Removed. The recipient never saw it."),
   });
   const fromClient = m.sender_role === "client";
+  // The server's clock decides "overdue" in live mode (15 minute SLA).
+  const overdue = (h.waiting_minutes ?? 0) >= 15;
   const recipient = m.channel === "internal" ? "the supervisor and other doers" : fromClient ? "the experts in the thread" : "the client";
   return (
-    <section className={cn("overflow-hidden rounded-2xl border bg-surface shadow-soft-sm transition-colors", selected ? "border-primary ring-1 ring-primary" : "border-warning-dot/35")}>
+    <section className={cn("overflow-hidden rounded-2xl border bg-surface shadow-soft-sm transition-colors", selected ? "border-primary ring-1 ring-primary" : overdue ? "border-danger-dot ring-1 ring-danger-dot/60" : "border-warning-dot/35")}>
       <header className="flex flex-wrap items-center gap-2 border-b border-line-subtle bg-warning-bg/50 px-4 py-2.5">
         {onToggle ? (
           <input
@@ -164,6 +172,7 @@ function HeldCard({ h, selected, onToggle }: { h: HeldItem; selected?: boolean; 
         <CategoryBadge category={h.project.category} short />
         <span className="truncate text-[12.5px] text-ink-muted">{h.project.title}</span>
         <SideTag side={m.channel === "internal" ? "doer" : "client"}>{m.channel === "internal" ? "Internal channel" : "Client thread"}</SideTag>
+        {overdue ? <span className="rounded-full bg-danger-bg px-2 py-0.5 text-[11.5px] font-bold text-danger-ink">Overdue</span> : null}
         <SlaClock className="ml-auto" since={m.created_at} target={SLA.moderation.target} escalate={SLA.moderation.escalate} />
       </header>
       <div className="grid grid-cols-1 gap-0 md:grid-cols-[minmax(0,1fr)_280px]">

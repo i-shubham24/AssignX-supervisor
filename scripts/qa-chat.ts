@@ -7,7 +7,9 @@ import { QueryClient } from "@tanstack/react-query";
 import { applyChatEvent, joinWithRetry, keysForEvent, type JoinSocket } from "../src/lib/realtime";
 import { createSendIds } from "../src/lib/send-ids";
 import { chatPostBlockReason, serverBlockCopy } from "../src/lib/config";
-import { sendRestMessage, fetchRestChatProject } from "../src/api/rest-adapter";
+import { sendRestMessage, fetchRestChatProject, mapBulkResult, moderateRestMessagesBulk, fetchRestHeldStats, mapRestHeldItem } from "../src/api/rest-adapter";
+import { heldStatsFrom } from "../src/api/portal";
+import { moderationBadge } from "../src/features/shell/useBadges";
 
 type Seen = { method: string; path: string; body: unknown };
 const seen: Seen[] = [];
@@ -137,8 +139,46 @@ async function sends() {
   assert(serverBlockCopy("read_only", "client", "supervisor") === "This thread is read-only now.", "read_only copy");
 }
 
+async function moderation() {
+  console.log("\nSP-CH-03 moderation");
+  const mapped = mapBulkResult({ results: [{ id: "a", ok: true }, { id: "b", ok: false, error: { status: 409, message: "Not awaiting moderation" } }, { id: "c", ok: false, error: { status: 404, message: "Not found" } }] });
+  assert(mapped.count === 1 && eq(mapped.failed.map((f) => f.id), ["b", "c"]), "the bulk result maps per id, in order");
+  assert(mapped.failed[0]!.message === "Already handled by someone else.", "a 409 reads as already handled");
+
+  const ids = Array.from({ length: 60 }, (_, i) => `m${i}`);
+  seen.length = 0;
+  routes = [{ match: (s) => s.method === "POST", json: { results: [] } }];
+  // Echo each id back as ok.
+  (routes as Array<{ match: (s: Seen) => boolean; json: unknown }>)[0]!.match = (s) => {
+    if (s.method !== "POST") return false;
+    routes[0]!.json = { results: (s.body as { ids: string[] }).ids.map((id) => ({ id, ok: true })) };
+    return true;
+  };
+  const out = await moderateRestMessagesBulk(ids, "approve");
+  const posts = seen.filter((x) => x.method === "POST");
+  assert(posts.length === 2 && posts.every((p) => p.path.endsWith("/api/portal/messages/moderate")), "60 ids go to POST /portal/messages/moderate in two batches");
+  assert(eq((posts[0]!.body as { ids: string[]; action: string }).ids.length, 50) && (posts[0]!.body as { action: string }).action === "approve", "batches of at most 50, with the action");
+  assert(out.count === 60, "counts every approved id");
+
+  routes = [{ match: (s) => s.method === "GET", json: { count: 4, oldestAgeSeconds: 1200, overdueCount: 1, byReason: { contact_details: 3, identity_reveal: 1, screening_unavailable: 0 } } }];
+  const stats = await fetchRestHeldStats();
+  assert(seen.at(-1)!.path.endsWith("/api/portal/messages/held/stats"), "stats come from GET /portal/messages/held/stats");
+  assert(eq(moderationBadge(stats), { count: 4, urgent: true }), "the badge reads count and turns red when anything is overdue");
+  assert(eq(moderationBadge({ count: 2, overdueCount: 0 }), { count: 2, urgent: false }), "no overdue, no red");
+
+  const now = Date.parse("2026-12-19T10:20:00.000Z");
+  const local = heldStatsFrom([
+    { message: { created_at: "2026-12-19T10:00:00.000Z", held_reason: "contact_details" } },
+    { message: { created_at: "2026-12-19T10:15:00.000Z", held_reason: "identity_reveal" } },
+  ] as never, now);
+  assert(local.count === 2 && local.overdueCount === 1 && local.oldestAgeSeconds === 1200, "demo stats use the same 15 minute rule");
+
+  const row = mapRestHeldItem({ project: { id: "p1", projectCode: "P-1", title: "t", category: "design" }, waitingMinutes: 17, message: { id: "m1", projectId: "p1", channel: "client", kind: "message", body: "x", status: "in_review", createdAt: "2026-12-19T10:00:00.000Z", sender: { role: "expert", label: "Design Expert", isOwn: false }, attachments: [] } } as never);
+  assert(row?.waiting_minutes === 17, "a held row keeps the server's waiting minutes for the overdue mark");
+}
+
 /** Later tickets append their suites here. */
-const extraSuites: Array<() => Promise<void>> = [sends];
+const extraSuites: Array<() => Promise<void>> = [sends, moderation];
 
 main().catch((err) => {
   console.error("Unhandled error during QA Chat:", err);
