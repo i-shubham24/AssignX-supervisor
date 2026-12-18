@@ -66,7 +66,7 @@ function ApplicationCard({ a }: { a: SupervisorApplication }) {
           {a.status === "pending" ? "Waiting" : a.status === "approved" ? "Approved" : "Rejected"}
         </Pill>
       </div>
-      <p className="text-xs text-ink-3">
+      <p className="text-[13px] text-ink-3">
         {a.email} · {a.years_experience} years · applied {formatRelative(a.submitted_at)}
       </p>
       <div className="mt-2 flex flex-wrap gap-1">
@@ -90,7 +90,7 @@ function ApplicationCard({ a }: { a: SupervisorApplication }) {
               Reject
             </Button>
           </div>
-          {!a.id_checked || !a.interview_done ? <p className="mt-2 text-xs text-ink-3">Check their ID and finish the interview before approving.</p> : null}
+          {!a.id_checked || !a.interview_done ? <p className="mt-2 text-[13px] text-ink-3">Check their ID and finish the interview before approving.</p> : null}
         </>
       ) : (
         <p className="mt-3 text-[13px] text-ink-muted">

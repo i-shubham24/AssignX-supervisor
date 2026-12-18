@@ -164,7 +164,7 @@ function Editor({ m }: { m: TrainingModule }) {
                     ))}
                   </div>
                   {q.options.length < 5 ? (
-                    <button className="mt-2 text-xs font-semibold text-primary-ink hover:underline" onClick={() => updateQ(i, (x) => ({ ...x, options: [...x.options, ""] }))}>
+                    <button className="mt-2 text-[13px] font-semibold text-primary-ink hover:underline" onClick={() => updateQ(i, (x) => ({ ...x, options: [...x.options, ""] }))}>
                       Add an answer
                     </button>
                   ) : null}
@@ -191,7 +191,7 @@ function Editor({ m }: { m: TrainingModule }) {
               <ul className="mt-4 space-y-2">
                 {(Object.entries(m.completion_by_category) as [CategorySlug, number][]).map(([c, v]) => (
                   <li key={c}>
-                    <div className="flex justify-between text-xs">
+                    <div className="flex justify-between text-[13px]">
                       <span>{CATEGORIES[c].short}</span>
                       <span className="tabular text-ink-3">{Math.round(v * 100)}%</span>
                     </div>
@@ -200,20 +200,20 @@ function Editor({ m }: { m: TrainingModule }) {
                 ))}
               </ul>
             ) : (
-              <p className="mt-3 text-xs text-ink-3">Shows by category once doers complete it.</p>
+              <p className="mt-3 text-[13px] text-ink-3">Shows by category once doers complete it.</p>
             )}
           </Panel>
           {m.completion_by_doer?.length ? (
             <Panel title="Completions by doer">
-              <ul className="divide-y divide-line-subtle text-xs">
+              <ul className="divide-y divide-line-subtle text-[13px]">
                 {m.completion_by_doer.map((entry) => (
                   <li key={entry.doer_id} className="flex items-center justify-between gap-2 py-2">
                     <div className="min-w-0">
                       <Link to={`/doers/${entry.doer_id}`} className="font-semibold hover:text-primary-ink hover:underline">
-                        <Code className="mr-1.5 text-[11px]">{entry.doer_code}</Code>
+                        <Code className="mr-1.5 text-[12.5px]">{entry.doer_code}</Code>
                         {entry.doer_name}
                       </Link>
-                      <div className="mt-0.5 flex items-center gap-1.5 text-[11px] text-ink-3">
+                      <div className="mt-0.5 flex items-center gap-1.5 text-[12.5px] text-ink-3">
                         <CategoryBadge category={entry.category} short />
                         <span>{formatDate(entry.completed_at)}</span>
                       </div>

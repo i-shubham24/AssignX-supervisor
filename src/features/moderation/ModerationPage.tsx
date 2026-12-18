@@ -6,7 +6,7 @@ import { useAction, useHeld, useProjects } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
-import { CategoryBadge, Code, Pill, SideTag } from "@/components/portal/pills";
+import { CategoryBadge, Code, SideTag } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
 import { CATEGORIES, HELD_REASON_LABEL, SLA } from "@/lib/config";
 import { formatTime } from "@/lib/datetime";
@@ -57,8 +57,7 @@ export default function ModerationPage() {
     <>
       <PageHeader
         title="Messages on hold"
-        sub="Recipients see nothing until you decide."
-        actions={<Pill tone={items.length ? "warning" : "success"}>{items.length} waiting</Pill>}
+        sub={`${items.length} waiting. Recipients see nothing until you decide.`}
       />
       <div className="mb-4 grid grid-cols-1 gap-3 text-[12.5px] md:grid-cols-3">
         <Rule title="Approve" body="Delivered in its original order." />
@@ -171,7 +170,7 @@ function HeldCard({ h, selected, onToggle }: { h: HeldItem; selected?: boolean; 
         <div className="min-w-0 p-4">
           {h.context.length ? (
             <div className="mb-3 space-y-1.5 border-l-2 border-line-card pl-3">
-              <div className="text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-3">Before this</div>
+              <div className="text-[12px] font-medium text-ink-3">Before this</div>
               {h.context.map((c) => (
                 <p key={c.id} className="text-[12.5px] text-ink-muted">
                   <b className="text-ink-2">{c.sender_label}</b> <span className="text-ink-3">{formatTime(c.created_at)}</span>: {c.body}

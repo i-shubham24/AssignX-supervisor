@@ -49,7 +49,7 @@ export function CommandPalette() {
               <Search className="h-4 w-4 text-ink-3" aria-hidden="true" />
               <Command.Input autoFocus placeholder="Type a project code, title, doer code, ticket or page" className="h-12 flex-1 bg-transparent text-sm outline-none placeholder:text-ink-3" />
             </div>
-            <Command.List className="max-h-[400px] overflow-y-auto p-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.06em] [&_[cmdk-group-heading]]:text-ink-3">
+            <Command.List className="max-h-[400px] overflow-y-auto p-2 [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:pt-2 [&_[cmdk-group-heading]]:text-[12.5px] [&_[cmdk-group-heading]]:font-bold [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-[0.06em] [&_[cmdk-group-heading]]:text-ink-3">
               <Command.Empty className="px-3 py-8 text-center text-sm text-ink-3">No matches.</Command.Empty>
               <Command.Group heading="Go to">
                 {NAV[me.segment].map((item) => (
@@ -62,9 +62,9 @@ export function CommandPalette() {
                 <Command.Group heading="Projects">
                   {visibleProjects.map((p) => (
                     <Item key={p.id} value={`${p.code} ${p.title}`} onSelect={() => go(p.status === "awaiting_quote" && me.segment === "qqd" ? `/quotes/${p.id}` : `/projects/${p.id}`)} icon={<FileText />}>
-                      <span className="font-mono text-xs text-ink-3">{p.code}</span>
+                      <span className="font-mono text-[13px] text-ink-3">{p.code}</span>
                       <span className="truncate">{p.title}</span>
-                      <span className="ml-auto shrink-0 text-[11px] text-ink-3">{STATUS[p.status].label}</span>
+                      <span className="ml-auto shrink-0 text-[12.5px] text-ink-3">{STATUS[p.status].label}</span>
                     </Item>
                   ))}
                 </Command.Group>
@@ -73,9 +73,9 @@ export function CommandPalette() {
                 <Command.Group heading="Doers">
                   {doers.map((d) => (
                     <Item key={d.id} value={`${d.doer_code} ${d.full_name} ${d.sub_categories.join(" ")}`} onSelect={() => go(`/doers/${d.id}`)} icon={<User />}>
-                      <span className="font-mono text-xs text-ink-3">{d.doer_code}</span>
+                      <span className="font-mono text-[13px] text-ink-3">{d.doer_code}</span>
                       <span className="truncate">{d.full_name}</span>
-                      <span className="ml-auto shrink-0 text-[11px] text-ink-3">Level {d.level}</span>
+                      <span className="ml-auto shrink-0 text-[12.5px] text-ink-3">Level {d.level}</span>
                     </Item>
                   ))}
                 </Command.Group>
@@ -84,7 +84,7 @@ export function CommandPalette() {
                 <Command.Group heading="Tickets">
                   {tickets.map((t) => (
                     <Item key={t.id} value={`${t.reference} ${t.subject}`} onSelect={() => go(`/tickets/${t.id}`)} icon={<LifeBuoy />}>
-                      <span className="font-mono text-xs text-ink-3">{t.reference}</span>
+                      <span className="font-mono text-[13px] text-ink-3">{t.reference}</span>
                       <span className="truncate">{t.subject}</span>
                     </Item>
                   ))}

@@ -33,7 +33,7 @@ export function ProjectCell({ p, showClient = false }: { p: Project; showClient?
       </div>
       <div className="mt-1 truncate text-[13.5px] font-semibold text-ink group-hover:text-primary-ink">{p.title}</div>
       {showClient ? (
-        <div className="mt-0.5 text-xs text-ink-3">
+        <div className="mt-0.5 text-[13px] text-ink-3">
           {p.client.display_name} · {p.client.country}
         </div>
       ) : null}

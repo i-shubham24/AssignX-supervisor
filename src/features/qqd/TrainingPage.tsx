@@ -60,9 +60,9 @@ export default function TrainingPage() {
             columns={[
               { key: "d", header: "Doer", cell: (r) => <div><Code className="text-ink">{r.doer_code}</Code><div className="text-[13px] font-semibold">{r.doer_name}</div></div>, sort: (r) => r.doer_code },
               { key: "m", header: "Module", cell: (r) => <Link to={`/training/${r.module_id}`} className="text-[13px] font-semibold hover:text-primary-ink hover:underline">{r.module_title}</Link> },
-              { key: "c", header: "Category", width: "140px", cell: (r) => <CategoryBadge category={r.category} short /> },
+              { key: "c", hideOnMobile: true, header: "Category", width: "140px", cell: (r) => <CategoryBadge category={r.category} short /> },
               { key: "s", header: "Assessment", width: "110px", cell: (r) => (r.score_pct != null ? <b className="tabular">{r.score_pct}%</b> : <span className="text-ink-3">N/A</span>) },
-              { key: "dt", header: "Completed", width: "130px", cell: (r) => <span className="text-xs text-ink-muted">{formatDate(r.completed_at)}</span> },
+              { key: "dt", hideOnMobile: true, header: "Completed", width: "130px", cell: (r) => <span className="text-[13px] text-ink-muted">{formatDate(r.completed_at)}</span> },
             ]}
           />
         </Panel>
@@ -87,18 +87,19 @@ function ModuleCard({ m }: { m: TrainingModule }) {
       <h3 className="mt-3 text-[15px] font-bold">
         <Link to={`/training/${m.id}`} className="hover:text-primary-ink hover:underline">{m.title}</Link>
       </h3>
-      <p className="mt-1 line-clamp-2 text-[12.5px] text-ink-muted">{m.description}</p>
-      <div className="mt-3 flex flex-wrap gap-1">
-        <Pill tone="info" dot={false}>For {m.audience === "both" ? "doers and supervisors" : `${m.audience}s`}</Pill>
-        {m.categories.length ? m.categories.map((c) => <CategoryBadge key={c} category={c} short />) : <Pill dot={false}>All categories</Pill>}
-        {m.has_assessment ? <Pill tone="violet" dot={false}>Assessment</Pill> : null}
-      </div>
+      <p className="mt-1 line-clamp-2 text-[14px] text-ink-muted">{m.description}</p>
+      <p className="mt-3 text-[13px] text-ink-3">
+        For {m.audience === "both" ? "doers and supervisors" : `${m.audience}s`}
+        {" · "}
+        {m.categories.length ? m.categories.map((c) => <CategoryBadge key={c} category={c} short className="after:content-[','] last:after:content-none" />) : "All categories"}
+        {m.has_assessment ? " · Has an assessment" : ""}
+      </p>
       <div className="mt-4">
-        <div className="mb-1 flex justify-between text-[11.5px]"><span className="text-ink-3">{m.completions} completions</span><b className="tabular">{Math.round(m.completion_rate * 100)}%</b></div>
+        <div className="mb-1 flex justify-between text-[13px]"><span className="text-ink-3">{m.completions} completions</span><b className="tabular">{Math.round(m.completion_rate * 100)}%</b></div>
         <ProgressBar value={m.completion_rate * 100} tone="success" />
       </div>
       <div className="mt-auto flex items-center gap-2 pt-4">
-        <span className="text-[11.5px] text-ink-3">Updated {formatRelative(m.updated_at)}</span>
+        <span className="text-[13px] text-ink-3">Updated {formatRelative(m.updated_at)}</span>
         <Button asChild size="xs" variant="ghost" className="ml-auto"><Link to={`/training/${m.id}`}>Edit</Link></Button>
         {m.state === "draft" ? <Button size="xs" variant="primary" onClick={() => set.mutate("published")}>Publish</Button> : null}
         {m.state === "published" ? <Button size="xs" onClick={() => set.mutate("archived")}>Archive</Button> : null}

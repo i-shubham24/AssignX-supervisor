@@ -70,8 +70,8 @@ function VerificationCard({ v }: { v: VerificationCase }) {
         <Pill tone={STAGE[v.stage].tone} className="ml-auto">{STAGE[v.stage].label}</Pill>
       </div>
       <h3 className="mt-2 text-[16px] font-bold">{v.full_name}</h3>
-      <p className="text-xs text-ink-3">Declared name {v.declared_name}. Submitted {formatRelative(v.submitted_at)}.</p>
-      {v.rejection_reason ? <p className="mt-3 rounded-xl bg-danger-bg p-3 text-xs text-danger-ink">{v.rejection_reason}</p> : null}
+      <p className="text-[13px] text-ink-3">Declared name {v.declared_name}. Submitted {formatRelative(v.submitted_at)}.</p>
+      {v.rejection_reason ? <p className="mt-3 rounded-xl bg-danger-bg p-3 text-[13px] text-danger-ink">{v.rejection_reason}</p> : null}
       <div className="mt-4 space-y-2">
         {docs.map((d, i) => (
           <div key={d.kind} className="rounded-xl border border-line-card p-3">

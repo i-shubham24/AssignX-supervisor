@@ -52,7 +52,7 @@ export default function DoersPage() {
           <Select size="sm" className="w-full sm:w-36" aria-label="Availability" value={availability} onChange={setAvailability} options={[{ value: "all", label: "Any availability" }, { value: "available", label: "Available now" }]} />
           <Checkbox checked={hasCapacity} onChange={setHasCapacity} label="Has a free slot" />
           <Checkbox checked={workedWith} onChange={setWorkedWith} label="Worked with me" />
-          <span className="ml-auto text-xs text-ink-3">{rows.length} doers</span>
+          <span className="ml-auto text-[13px] text-ink-3">{rows.length} doers</span>
         </div>
         <QueueTable<Doer>
           caption="Doers"
@@ -72,17 +72,17 @@ export default function DoersPage() {
                 <div className="flex items-center gap-3">
                   <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-doer-light font-mono text-[11px] font-bold text-doer-ink">L{d.level}</span>
                   <div className="min-w-0">
-                    <div className="flex items-center gap-2"><Code className="text-ink">{d.doer_code}</Code>{d.worked_with_me ? <Pill tone="success" dot={false} className="h-[18px] text-[10.5px]">Worked with you</Pill> : null}</div>
+                    <div className="flex items-center gap-2"><Code className="text-ink">{d.doer_code}</Code>{d.worked_with_me ? <span className="text-[13px] text-success-ink">Worked with you</span> : null}</div>
                     <div className="truncate text-[13px] font-semibold">{d.full_name}</div>
                   </div>
                 </div>
               ),
             },
-            { key: "fields", header: "Disciplines", cell: (d) => <div className="flex flex-wrap gap-1">{d.fields.map((f) => <CategoryBadge key={f} category={f} short />)}<span className="block w-full truncate text-[11.5px] text-ink-3">{d.sub_categories.join(", ")}</span></div> },
+            { key: "fields", hideOnMobile: true, header: "Disciplines", cell: (d) => <div className="flex flex-wrap gap-1">{d.fields.map((f) => <CategoryBadge key={f} category={f} short />)}<span className="block w-full truncate text-[13px] text-ink-3">{d.sub_categories.join(", ")}</span></div> },
             { key: "rating", header: "Rating", width: "100px", sort: (d) => d.average_rating ?? 0, cell: (d) => <span className="flex items-center gap-1 font-semibold"><Star className="h-3.5 w-3.5 fill-warning-dot text-warning-dot" aria-hidden="true" />{d.average_rating?.toFixed(1) ?? "New"}</span> },
-            { key: "done", header: "Completed", width: "110px", sort: (d) => d.projects_completed, cell: (d) => <span className="tabular">{d.projects_completed}</span> },
+            { key: "done", hideOnMobile: true, header: "Completed", width: "110px", sort: (d) => d.projects_completed, cell: (d) => <span className="tabular">{d.projects_completed}</span> },
             {
-              key: "load",
+              key: "load", hideOnMobile: true,
               header: "Load",
               width: "120px",
               sort: (d) => d.active_project_count,
@@ -95,7 +95,7 @@ export default function DoersPage() {
                 </span>
               ),
             },
-            { key: "avail", header: "Status", width: "130px", cell: (d) => <div className="flex flex-col items-start gap-1"><Pill tone={VERIFICATION_TONE[d.verification_status]}>{d.verification_status}</Pill><span className="text-[11px] text-ink-3">{d.availability}, {formatRelative(d.last_active_at)}</span></div> },
+            { key: "avail", header: "Status", width: "130px", cell: (d) => <div className="flex flex-col items-start gap-1"><Pill tone={VERIFICATION_TONE[d.verification_status]}>{d.verification_status}</Pill><span className="text-[12.5px] text-ink-3">{d.availability}, {formatRelative(d.last_active_at)}</span></div> },
           ]}
         />
       </Panel>

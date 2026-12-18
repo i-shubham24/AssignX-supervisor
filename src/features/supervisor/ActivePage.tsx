@@ -88,32 +88,32 @@ export default function ActivePage() {
               { key: "project", header: "Project", cell: (p) => <ProjectCell p={p} />, sort: (p) => p.code },
               { key: "status", header: "Stage", cell: (p) => <StageCell p={p} />, width: "200px" },
               {
-                key: "doer",
+                key: "doer", hideOnMobile: true,
                 header: "Doer",
                 width: "150px",
                 cell: (p) => {
                   const d = p.doers.filter(isActiveDoer);
-                  if (p.self_assigned) return <span className="text-xs font-semibold">You</span>;
-                  if (!d.length) return <span className="text-xs text-ink-3">{p.doers.some((x) => x.status === "offered") ? "Offer open" : "None yet"}</span>;
-                  return <span className="font-mono text-xs font-semibold">{d.map((x) => x.doer_code).join(", ")}</span>;
+                  if (p.self_assigned) return <span className="text-[13px] font-semibold">You</span>;
+                  if (!d.length) return <span className="text-[13px] text-ink-3">{p.doers.some((x) => x.status === "offered") ? "Offer open" : "None yet"}</span>;
+                  return <span className="font-mono text-[13px] font-semibold">{d.map((x) => x.doer_code).join(", ")}</span>;
                 },
               },
               {
-                key: "progress",
+                key: "progress", hideOnMobile: true,
                 header: "Progress",
                 width: "170px",
                 cell: (p) =>
                   hasActiveDoer(p) ? (
                     <div>
-                      <div className="mb-1 flex justify-between text-[11.5px]"><span className="truncate text-ink-3">{p.progress_label ?? "Not started"}</span><b className="tabular">{p.progress_percent ?? 0}%</b></div>
+                      <div className="mb-1 flex justify-between text-[13px]"><span className="truncate text-ink-3">{p.progress_label ?? "Not started"}</span><b className="tabular">{p.progress_percent ?? 0}%</b></div>
                       <ProgressBar value={p.progress_percent} />
                     </div>
                   ) : (
-                    <span className="text-xs text-ink-3">Not started</span>
+                    <span className="text-[13px] text-ink-3">Not started</span>
                   ),
               },
               { key: "deadline", header: "Deadline", width: "130px", cell: (p) => <SlaClock deadline={p.deadline_utc} warnWithin={24 * HOUR} />, sort: (p) => p.deadline_utc ?? "9" },
-              { key: "updated", header: "Updated", width: "110px", cell: (p) => <Ago at={p.updated_at} />, sort: (p) => p.updated_at },
+              { key: "updated", hideOnMobile: true, header: "Updated", width: "110px", cell: (p) => <Ago at={p.updated_at} />, sort: (p) => p.updated_at },
             ]}
           />
         </Panel>
@@ -127,7 +127,7 @@ function StageCell({ p }: { p: Project }) {
   return (
     <div className="flex flex-col items-start gap-1">
       <StatusPill status={p.status} />
-      {label ? <span className={cn("text-[11.5px] font-semibold", needsWorkingLink(p) ? "text-warning-ink" : "text-ink-3")}>{label}</span> : null}
+      {label ? <span className={cn("text-[13px] font-semibold", needsWorkingLink(p) ? "text-warning-ink" : "text-ink-3")}>{label}</span> : null}
     </div>
   );
 }

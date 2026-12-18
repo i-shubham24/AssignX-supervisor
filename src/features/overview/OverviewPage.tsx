@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 import { Link } from "react-router-dom";
-import { AlertTriangle, ArrowRight, BadgeCheck, Flag, HandCoins, Link2, ShieldAlert } from "lucide-react";
+import { AlertTriangle, ArrowRight, BadgeCheck, Flag, HandCoins, Link2, ShieldAlert, UserPlus } from "lucide-react";
 import { useMe } from "@/providers/session";
 import { useActivity, useDisbursements, useHeld, useOperators, useProjects, useRefunds, useTickets, useVerification } from "@/api/hooks";
 import { formatRelative, HOUR } from "@/lib/datetime";
@@ -9,8 +9,8 @@ import { readSla } from "@/lib/sla";
 import { formatInr, sumMinor } from "@/lib/money";
 import { PageHeader, Panel, SlaClock, EmptyState } from "@/components/portal/kit";
 import { useNow } from "@/lib/use-now";
-import { Code, Pill, CategoryBadge } from "@/components/portal/pills";
-import { DotMatrix, SplitBar } from "@/components/portal/charts";
+import { Code, Pill, CategoryBadge, PriorityText } from "@/components/portal/pills";
+import { SplitBar } from "@/components/portal/charts";
 import { Button } from "@/components/ui/button";
 import type { ActivityEvent } from "@/types/domain";
 import { isActive, isAssignmentQueue, isQc, isQuoteQueue, isSourcing, isUnderway, needsWorkingLink, openFlags } from "@/features/projects/queues";
@@ -24,8 +24,6 @@ export default function OverviewPage() {
   if (me.segment === "support") return <SupportOverview />;
   return <SupervisorOverview />;
 }
-
-const today = () => new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
 /** Share of open items still on time. Drives the hero gauge. */
 function onTimeShare(readings: (ReturnType<typeof readSla> | null)[]): number {
@@ -42,7 +40,6 @@ function SupervisorOverview() {
   const held = useHeld();
   const verification = useVerification();
   const now = useNow();
-  const [track, setTrack] = useState<"all" | "client" | "dolancer">("all");
 
   const mine = useMemo(() => (projects.data ?? []).filter((p) => p.supervisor_id === me.id), [projects.data, me.id]);
   const heldMine = (held.data ?? []).filter((h) => mine.some((p) => p.id === h.project.id));
@@ -135,64 +132,37 @@ function SupervisorOverview() {
     });
   }
 
+  if (onboarding.length) {
+    todos.push({
+      key: "onboarding",
+      icon: <UserPlus />,
+      tone: "info",
+      title: `${onboarding.length} new doer${onboarding.length === 1 ? "" : "s"} to call`,
+      detail: "Book the onboarding call.",
+      to: "/onboarding",
+      cta: "Open",
+    });
+  }
+
   const loading = projects.isLoading;
   const underway = mine.filter((p) => p.status === "in_progress" || p.status === "in_review");
-
-  const filteredTodos = todos.filter((t) => {
-    if (track === "client") return t.track === "client";
-    if (track === "dolancer") return t.track === "dolancer";
-    return true;
-  });
-
-  const filteredUnderway = underway.filter((p) => {
-    if (track === "client") return p.status === "in_review" || p.flags.length > 0;
-    if (track === "dolancer") return p.status === "in_progress" || isSourcing(p);
-    return true;
-  });
 
   return (
     <>
       <PageHeader
-        eyebrow={today()}
         title="Dashboard"
         actions={
-          <div className="flex flex-wrap items-center gap-2.5">
-            <div className="inline-flex rounded-full border border-line-card bg-surface p-0.5 shadow-soft-sm" role="tablist" aria-label="Workstream focus">
-              <button
-                type="button"
-                onClick={() => setTrack("all")}
-                className={cn("rounded-full px-3 py-1.5 text-[12px] font-semibold transition-colors", track === "all" ? "bg-ink text-inverse shadow-sm" : "text-ink-muted hover:text-ink")}
-              >
-                All workstreams
-              </button>
-              <button
-                type="button"
-                onClick={() => setTrack("dolancer")}
-                className={cn("flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition-colors", track === "dolancer" ? "bg-doer-ink text-white shadow-sm" : "text-ink-muted hover:text-ink")}
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-doer" />
-                Dolancers
-              </button>
-              <button
-                type="button"
-                onClick={() => setTrack("client")}
-                className={cn("flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[12px] font-semibold transition-colors", track === "client" ? "bg-primary text-white shadow-sm" : "text-ink-muted hover:text-ink")}
-              >
-                <span className="h-1.5 w-1.5 rounded-full bg-primary-to" />
-                Clients
-              </button>
-            </div>
-            <Button asChild variant="primary">
-              <Link to="/sourcing">
-                Find a doer <ArrowRight />
-              </Link>
-            </Button>
-          </div>
+          <Button asChild variant="primary">
+            <Link to="/sourcing">
+              Find a doer <ArrowRight />
+            </Link>
+          </Button>
         }
       />
 
       <div className="grid w-full max-w-full min-w-0 grid-cols-1 gap-4 overflow-hidden lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-5">
         <HeroCard
+          className="order-2 lg:order-none"
           name={me.full_name.split(" ")[0] ?? me.full_name}
           health={onTimeShare(readings)}
           lines={[
@@ -202,15 +172,14 @@ function SupervisorOverview() {
           ]}
           cta={{ to: "/performance", label: "My stats" }}
         />
-        <div className="flex w-full max-w-full min-w-0 flex-col gap-4 lg:gap-5">
+        <div className="order-1 flex w-full max-w-full min-w-0 flex-col gap-4 lg:order-none lg:gap-5">
           <KpiStrip
             loading={loading}
             items={[
               { label: "Active", value: mine.filter(isActive).length, to: "/active", spark: [3, 4, 4, 6, 5, mine.filter(isActive).length] },
               { label: "Need a doer", value: mine.filter(isSourcing).length, to: "/sourcing" },
               { label: "Quality check", value: mine.filter(isQc).length, to: "/qc" },
-              { label: "On hold", value: heldMine.length, chip: heldMine.length ? { text: "Review", tone: "warning" } : undefined, to: "/moderation" },
-              { label: "New doers", value: onboarding.length, to: "/onboarding" },
+              { label: "On hold", value: heldMine.length, to: "/moderation" },
             ]}
           />
           <DueChart data={due} />
@@ -218,17 +187,13 @@ function SupervisorOverview() {
       </div>
 
       <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
-        <Panel
-          title={track === "all" ? "To do" : track === "client" ? "To do (Client focus)" : "To do (Dolancer focus)"}
-          actions={filteredTodos.length ? <Pill tone="warning" dot={false}>{filteredTodos.length}</Pill> : null}
-          padded={false}
-        >
+        <Panel title={todos.length ? `To do (${todos.length})` : "To do"} padded={false}>
           {loading ? (
             <div className="space-y-2 p-4">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-12" />)}</div>
-          ) : filteredTodos.length === 0 ? (
-            <EmptyState icon={<BadgeCheck />} title="All done for now" body={track === "all" ? "New work shows up here." : `No pending ${track} actions.`} />
+          ) : todos.length === 0 ? (
+            <EmptyState icon={<BadgeCheck />} title="All done for now" body="New work shows up here." />
           ) : (
-            <TodoList items={filteredTodos} />
+            <TodoList items={todos} />
           )}
         </Panel>
         <ActivityPanel scope={mine.map((p) => p.code)} />
@@ -236,21 +201,18 @@ function SupervisorOverview() {
 
       <section className="mt-6">
         <div className="mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <h2 className="text-[16px] font-bold tracking-[-0.02em]">In progress</h2>
-            {track !== "all" ? <span className="rounded-full bg-subtle px-2 py-0.5 text-[11px] font-semibold text-ink-muted">{track === "client" ? "Client review & flags" : "Dolancer execution"}</span> : null}
-          </div>
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">In progress</h2>
           <Button asChild variant="ghost" size="sm">
             <Link to="/active">
               View all <ArrowRight />
             </Link>
           </Button>
         </div>
-        {filteredUnderway.length === 0 && !loading ? (
-          <Panel><EmptyState title="Nothing in progress" body={track !== "all" ? `No active projects currently matching the ${track} track.` : undefined} /></Panel>
+        {underway.length === 0 && !loading ? (
+          <Panel><EmptyState title="Nothing in progress" /></Panel>
         ) : (
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {filteredUnderway.slice(0, 6).map((p) => (
+            {underway.slice(0, 6).map((p) => (
               <ProjectCard key={p.id} p={p} to={p.status === "in_review" ? `/qc/${p.id}` : `/projects/${p.id}`} />
             ))}
           </div>
@@ -295,7 +257,6 @@ function QqdOverview() {
   return (
     <>
       <PageHeader
-        eyebrow={today()}
         title="Dashboard"
         actions={
           <Button asChild variant="primary">
@@ -307,15 +268,16 @@ function QqdOverview() {
       />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-5">
         <HeroCard
+          className="order-2 lg:order-none"
           name={me.full_name.split(" ")[0] ?? me.full_name}
           health={onTimeShare(readings)}
           lines={[
-            { label: "Paid today", value: paidToday.length },
+            { label: "Paid today", value: formatInr(sumMinor(paidToday.map((p) => p.quote_amount_inr))) },
             { label: "To quote", value: quotes.length },
             { label: "To assign", value: assignment.length },
           ]}
         />
-        <div className="flex min-w-0 flex-col gap-4 lg:gap-5">
+        <div className="order-1 flex min-w-0 flex-col gap-4 lg:order-none lg:gap-5">
           <KpiStrip
             loading={projects.isLoading}
             items={[
@@ -323,7 +285,6 @@ function QqdOverview() {
               { label: "To assign", value: assignment.length, to: "/assignment" },
               { label: "Payouts", value: queuedPayout.length, foot: formatInr(sumMinor(queuedPayout.map((l) => l.net_inr))), to: "/disbursement" },
               { label: "Refunds", value: (refunds.data ?? []).filter((r) => r.status === "awaiting_execution").length, to: "/refunds" },
-              { label: "Paid today", value: formatInr(sumMinor(paidToday.map((p) => p.quote_amount_inr))), to: "/ledger" },
             ]}
           />
           <DueChart data={due} />
@@ -337,10 +298,11 @@ function QqdOverview() {
             <ul className="divide-y divide-line-subtle">
               {quotes.slice(0, 6).map((p) => (
                 <li key={p.id}>
-                  <Link to={`/quotes/${p.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors hover:bg-hover">
-                    <Code>{p.code}</Code>
-                    <CategoryBadge category={p.category} short />
-                    <span className="min-w-0 flex-1 basis-40 truncate text-[13.5px] font-semibold">{p.title}</span>
+                  <Link to={`/quotes/${p.id}`} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors hover:bg-hover sm:px-5">
+                    <span className="min-w-0 flex-1 basis-48">
+                      <span className="block truncate text-[14px] font-semibold">{p.title}</span>
+                      <span className="flex items-center gap-2"><Code>{p.code}</Code><CategoryBadge category={p.category} short /></span>
+                    </span>
                     {p.urgency !== "standard" ? <Pill tone={URGENCY[p.urgency].tone} dot={false}>{URGENCY[p.urgency].label}</Pill> : null}
                     <SlaClock since={p.requeued_at ?? p.created_at} target={SLA.quote.target} escalate={SLA.quote.escalate} />
                   </Link>
@@ -355,8 +317,8 @@ function QqdOverview() {
               <li key={s.id} className="flex items-center gap-3 px-4 py-2.5">
                 <span className={cn("h-2 w-2 shrink-0 rounded-full", s.on_duty ? "bg-success-dot" : "bg-neutral-dot")} role="img" aria-label={s.on_duty ? "On duty" : "Off duty"} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[13px] font-semibold">{s.full_name}</span>
-                  <span className="block truncate text-[11.5px] text-ink-3">{s.categories.join(", ")}</span>
+                  <span className="block truncate text-[14px] font-semibold">{s.full_name}</span>
+                  <span className="block truncate text-[13px] text-ink-3">{s.categories.join(", ")}</span>
                 </span>
                 <LoadMeter value={s.active_project_count} />
               </li>
@@ -379,23 +341,23 @@ function QqdOverview() {
         <Panel title="Waiting on you">
           <div className="grid grid-cols-2 gap-3">
             <Link to="/verification" className="rounded-xl border border-line-card p-3 hover:bg-hover">
-              <div className="text-xs text-ink-3">Doer checks</div>
+              <div className="text-[13px] text-ink-3">Doer checks</div>
               <div className="font-mono text-2xl font-semibold tabular">{(verification.data ?? []).filter((v) => v.stage === "document_check" || v.stage === "awaiting_supervisor").length}</div>
             </Link>
             <Link to="/moderation" className="rounded-xl border border-line-card p-3 hover:bg-hover">
-              <div className="text-xs text-ink-3">Messages on hold</div>
+              <div className="text-[13px] text-ink-3">Messages on hold</div>
               <div className="font-mono text-2xl font-semibold tabular">{(held.data ?? []).length}</div>
             </Link>
           </div>
         </Panel>
-        <Panel title="Waiting for payment" padded={false}>
+        <Panel title="Waiting for payment" padded={false} className="md:col-span-2 xl:col-span-1">
           <ul className="divide-y divide-line-subtle">
             {all.filter((p) => p.status === "awaiting_payment").map((p) => (
               <li key={p.id}>
-                <Link to={`/quotes/${p.id}`} className="flex items-center gap-2 px-4 py-2.5 hover:bg-hover">
+                <Link to={`/quotes/${p.id}`} className="flex min-h-11 items-center gap-2 px-4 py-2.5 hover:bg-hover">
                   <Code>{p.code}</Code>
-                  <span className="min-w-0 flex-1 truncate text-[13px] font-semibold">{p.title}</span>
-                  {p.quote_expires_at ? <SlaClock deadline={p.quote_expires_at} warnWithin={24 * HOUR} /> : <Pill dot={false}>No expiry</Pill>}
+                  <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{p.title}</span>
+                  {p.quote_expires_at ? <SlaClock deadline={p.quote_expires_at} warnWithin={24 * HOUR} /> : <span className="text-[13px] text-ink-3">No expiry</span>}
                 </Link>
               </li>
             ))}
@@ -415,7 +377,7 @@ export function LoadMeter({ value }: { value: number }) {
           <span key={i} className={cn("h-3 w-1.5 rounded-full", i < value ? (near ? "bg-warning-dot" : "bg-primary") : "bg-subtle")} />
         ))}
       </span>
-      <span className={cn("tabular w-14 text-right text-xs font-semibold", near ? "text-warning-ink" : "text-ink-muted")}>{value} active</span>
+      <span className={cn("tabular w-16 text-right text-[13px] font-semibold", near ? "text-warning-ink" : "text-ink-muted")}>{value} active</span>
     </span>
   );
 }
@@ -432,15 +394,10 @@ function SupportOverview() {
   const mine = open.filter((t) => t.owner_id === me.id);
   const awaitingFirst = open.filter((t) => !t.first_response_at);
   const readings = awaitingFirst.map((t) => readSla(t.created_at, TICKET_PRIORITY[t.priority].firstResponse, TICKET_PRIORITY[t.priority].firstResponse * 1.5, now));
-  const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-  const hours = ["8a", "10a", "12p", "2p", "4p", "6p", "8p", "10p"];
-  // Demo pattern until the backend sends real intake history.
-  const heat = days.map((_, d) => hours.map((__, h) => ((d * 7 + h * 3) % 5) + (h > 1 && h < 6 ? 2 : 0) + (d < 5 ? 1 : 0)));
 
   return (
     <>
       <PageHeader
-        eyebrow={today()}
         title="Dashboard"
         actions={
           <Button asChild variant="primary">
@@ -452,6 +409,7 @@ function SupportOverview() {
       />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)] lg:gap-5">
         <HeroCard
+          className="order-2 lg:order-none"
           name={me.full_name.split(" ")[0] ?? me.full_name}
           health={onTimeShare(readings)}
           lines={[
@@ -460,24 +418,16 @@ function SupportOverview() {
             { label: "Unassigned", value: unowned.length },
           ]}
         />
-        <div className="flex min-w-0 flex-col gap-4 lg:gap-5">
+        <div className="order-1 flex min-w-0 flex-col gap-4 lg:order-none lg:gap-5">
           <KpiStrip
             loading={tickets.isLoading}
             items={[
               { label: "Open", value: open.length, to: "/tickets" },
-              { label: "Unassigned", value: unowned.length, chip: unowned.length ? { text: "Pick up", tone: "warning" } : undefined, to: "/tickets" },
+              { label: "Unassigned", value: unowned.length, to: "/tickets" },
               { label: "No reply yet", value: awaitingFirst.length, chip: awaitingFirst.some((t) => t.priority === "critical") ? { text: "Urgent", tone: "danger" } : undefined, to: "/tickets" },
               { label: "Mine", value: mine.length, to: "/tickets" },
             ]}
           />
-          <Panel title="When tickets come in" sub="Sample data">
-            <div className="overflow-x-auto">
-              <DotMatrix className="min-w-[360px]" rows={heat} rowLabels={days} colLabels={hours} ariaLabel="Tickets by day and hour" />
-            </div>
-          </Panel>
-        </div>
-      </div>
-      <div className="mt-5 grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <Panel title="Most urgent" padded={false} actions={<Button asChild size="xs" variant="ghost"><Link to="/tickets">View all <ArrowRight /></Link></Button>}>
           {open.length === 0 ? (
             <EmptyState title="No open tickets" />
@@ -485,10 +435,11 @@ function SupportOverview() {
             <ul className="divide-y divide-line-subtle">
               {open.slice(0, 7).map((t) => (
                 <li key={t.id}>
-                  <Link to={`/tickets/${t.id}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors hover:bg-hover">
-                    <Code>{t.reference}</Code>
-                    <span className="min-w-0 flex-1 basis-40 truncate text-[13.5px] font-semibold">{t.subject}</span>
-                    <Pill tone={TICKET_PRIORITY[t.priority].tone}>{TICKET_PRIORITY[t.priority].label}</Pill>
+                  <Link to={`/tickets/${t.id}`} className="flex min-h-[52px] flex-wrap items-center gap-x-3 gap-y-1 px-4 py-3 transition-colors hover:bg-hover sm:px-5">
+                    <span className="min-w-0 flex-1 basis-48">
+                      <span className="block truncate text-[14px] font-semibold">{t.subject}</span>
+                      <span className="flex items-center gap-2"><Code>{t.reference}</Code><PriorityText priority={t.priority} /></span>
+                    </span>
                     {!t.first_response_at ? <SlaClock since={t.created_at} target={TICKET_PRIORITY[t.priority].firstResponse} escalate={TICKET_PRIORITY[t.priority].firstResponse * 1.5} /> : <Pill tone={TICKET_STATUS[t.status].tone}>{TICKET_STATUS[t.status].label}</Pill>}
                   </Link>
                 </li>
@@ -496,6 +447,9 @@ function SupportOverview() {
             </ul>
           )}
         </Panel>
+        </div>
+      </div>
+      <div className="mt-5">
         <Panel title="Messages on hold" padded={false}>
           {(held.data ?? []).length === 0 ? (
             <EmptyState icon={<ShieldAlert />} title="Nothing on hold" />
@@ -505,7 +459,7 @@ function SupportOverview() {
                 <li key={h.message.id}>
                   <Link to="/moderation" className="flex items-center gap-3 px-4 py-3 hover:bg-hover">
                     <Code>{h.project.code}</Code>
-                    <span className="min-w-0 flex-1 truncate text-[13px]">{h.message.sender_label}: {h.message.body}</span>
+                    <span className="min-w-0 flex-1 truncate text-[14px]">{h.message.sender_label}: {h.message.body}</span>
                     <SlaClock since={h.message.created_at} target={SLA.moderation.target} escalate={SLA.moderation.escalate} />
                   </Link>
                 </li>
@@ -545,11 +499,11 @@ export function ActivityPanel({ scope }: { scope?: string[] }) {
             <li key={e.id} className="flex gap-3 py-2">
               <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", ACTIVITY_TONE[e.kind] ?? "bg-neutral-dot")} aria-hidden="true" />
               <div className="min-w-0">
-                <div className="text-[13px] leading-snug text-ink">
+                <div className="text-[14px] leading-snug text-ink">
                   {e.project_code ? <Code className="mr-1.5">{e.project_code}</Code> : null}
                   {e.text}
                 </div>
-                <div className="text-[11.5px] text-ink-3">
+                <div className="text-[13px] text-ink-3">
                   {e.actor_label} · {formatRelative(e.created_at)}
                 </div>
               </div>

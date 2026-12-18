@@ -51,9 +51,9 @@ export default function AllProjectsPage() {
           columns={[
             { key: "p", header: "Project", cell: (p) => <ProjectCell p={p} showClient /> },
             { key: "s", header: "Status", width: "150px", cell: (p) => <StatusPill status={p.status} /> },
-            { key: "sup", header: "Supervisor", width: "160px", cell: (p) => <span className="text-[13px]">{operators.find((o) => o.id === p.supervisor_id)?.full_name ?? <span className="text-ink-3">Unassigned</span>}</span> },
-            { key: "q", header: "Quote", width: "130px", align: "right", sort: (p) => p.quote_amount_inr ?? 0, cell: (p) => (p.quote_amount !== null ? <Money amount={p.quote_amount} currency={p.quote_currency} /> : <span className="text-ink-3">Not quoted</span>) },
-            { key: "u", header: "Updated", width: "120px", sort: (p) => p.updated_at, cell: (p) => <Ago at={p.updated_at} /> },
+            { key: "sup", hideOnMobile: true, header: "Supervisor", width: "160px", cell: (p) => <span className="text-[13px]">{operators.find((o) => o.id === p.supervisor_id)?.full_name ?? <span className="text-ink-3">Unassigned</span>}</span> },
+            { key: "q", hideOnMobile: true, header: "Quote", width: "130px", align: "right", sort: (p) => p.quote_amount_inr ?? 0, cell: (p) => (p.quote_amount !== null ? <Money amount={p.quote_amount} currency={p.quote_currency} /> : <span className="text-ink-3">Not quoted</span>) },
+            { key: "u", hideOnMobile: true, header: "Updated", width: "120px", sort: (p) => p.updated_at, cell: (p) => <Ago at={p.updated_at} /> },
           ]}
         />
       </Panel>

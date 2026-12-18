@@ -69,7 +69,7 @@ function CaseCard({ v }: { v: VerificationCase }) {
       <div className="flex flex-wrap items-center gap-2">
         <Code>{v.doer_code}</Code>
         {v.fields.map((f) => <CategoryBadge key={f} category={f} short />)}
-        <span className="ml-auto text-xs text-ink-3">Submitted {formatRelative(v.submitted_at)}</span>
+        <span className="ml-auto text-[13px] text-ink-3">Submitted {formatRelative(v.submitted_at)}</span>
       </div>
       <h3 className="mt-2 text-[16px] font-bold">{v.full_name}</h3>
       <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -105,7 +105,7 @@ function CaseCard({ v }: { v: VerificationCase }) {
         ))}
       </div>
       <AttachmentPreviewDialog item={preview} open={Boolean(preview)} onOpenChange={(o) => !o && setPreview(null)} />
-      <p className="mt-2 text-xs text-ink-3">Payout by {v.payout_method ?? "not set"}, account name {v.payout_name_matches ? "matches" : "not confirmed"}.</p>
+      <p className="mt-2 text-[13px] text-ink-3">Payout by {v.payout_method ?? "not set"}, account name {v.payout_name_matches ? "matches" : "not confirmed"}.</p>
       <div className="mt-4 space-y-1 rounded-xl border border-line-card p-3">
         <Checkbox checked={called} onChange={setCalled} label="Spoke with the doer" description="Video or voice, on the company line" />
         <Checkbox checked={identity} onChange={setIdentity} label="Identity matches the documents" />

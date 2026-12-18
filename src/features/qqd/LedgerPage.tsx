@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { Lock } from "lucide-react";
 import { useAuditLog, useLedger } from "@/api/hooks";
 import { PageHeader, Panel, Segmented } from "@/components/portal/kit";
 import { QueueTable } from "@/components/portal/QueueTable";
@@ -34,8 +33,7 @@ export default function LedgerPage() {
     <>
       <PageHeader
         title="Transactions"
-        sub="Every payment in, payout, reserve movement and privileged audit action."
-        actions={<Pill tone="neutral"><Lock className="h-3 w-3" /> Read only</Pill>}
+        sub="Every payment, payout, refund and audit action. Read only."
       />
       <KpiStrip
         loading={isLoading}
@@ -69,6 +67,7 @@ export default function LedgerPage() {
       {view === "ledger" ? (
         <Panel padded={false}>
           <QueueTable
+            mobileCards={false}
             caption="Transactions"
             rows={isLoading ? undefined : rows}
             loading={isLoading}
@@ -82,13 +81,14 @@ export default function LedgerPage() {
               { key: "a", header: "Amount", align: "right", cell: (r) => <span className="tabular font-semibold">{formatMoney(r.amount * TYPE[r.type].sign, r.currency)}</span> },
               { key: "tds", header: "Gross / TDS", width: "160px", align: "right", cell: (r) => r.gross_inr ? <span className="text-[12px] tabular text-ink-muted">{formatInr(r.gross_inr)} / {formatInr(r.tds_inr ?? 0)}</span> : <span className="text-ink-3">-</span> },
               { key: "o", header: "By", width: "140px", cell: (r) => <span className="text-[12.5px]">{r.actor}</span> },
-              { key: "r", header: "Reference", width: "150px", cell: (r) => <span className="font-mono text-[11.5px] text-ink-3">{r.reversal_of ? `rev ${r.reversal_of}` : (r.provider_ref ?? "")}</span> },
+              { key: "r", header: "Reference", width: "150px", cell: (r) => <span className="font-mono text-[13px] text-ink-3">{r.reversal_of ? `rev ${r.reversal_of}` : (r.provider_ref ?? "")}</span> },
             ]}
           />
         </Panel>
       ) : (
         <Panel padded={false}>
           <QueueTable
+            mobileCards={false}
             caption="Audit log"
             rows={audit.isLoading ? undefined : auditRows}
             loading={audit.isLoading}
@@ -98,7 +98,7 @@ export default function LedgerPage() {
               { key: "t", header: "When", width: "155px", sort: (r) => r.created_at, cell: (r) => <span className="text-[12.5px] text-ink-muted">{formatDateTime(r.created_at)}</span> },
               { key: "who", header: "Actor", width: "160px", cell: (r) => <span className="text-[12.5px] font-medium">{r.actor_label} ({r.role.toUpperCase()})</span> },
               { key: "act", header: "Action", width: "170px", cell: (r) => <Code>{r.action}</Code> },
-              { key: "tgt", header: "Target", width: "150px", cell: (r) => <span className="font-mono text-[11.5px]">{r.target_type}:{r.target_id}</span> },
+              { key: "tgt", header: "Target", width: "150px", cell: (r) => <span className="font-mono text-[13px]">{r.target_type}:{r.target_id}</span> },
               { key: "diff", header: "Transition", cell: (r) => <span className="text-[12px] text-ink-muted">{r.before ?? "none"} -&gt; {r.after ?? "none"}</span> },
             ]}
           />

@@ -305,7 +305,7 @@ export default function SignInPage() {
 
             {env.demoMode ? (
               <div className="mt-7 rounded-2xl border border-dashed border-line-card p-3">
-                <div className="mb-2 text-[11.5px] font-semibold text-ink-3">Demo: skip sign-in as</div>
+                <div className="mb-2 text-[13px] font-semibold text-ink-3">Demo: skip sign-in as</div>
                 <div className="flex flex-wrap gap-2">
                   {(["supervisor", "qqd", "support"] as Segment[]).map((s) => (
                     <button

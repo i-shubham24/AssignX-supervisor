@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ArrowDown, ArrowUp } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useUiStore } from "@/stores/useUiStore";
 import { EmptyState, ErrorState, SkeletonRows } from "./kit";
@@ -14,12 +14,18 @@ export interface Column<T> {
   className?: string;
   align?: "left" | "right";
   width?: string;
+  /** Leave this column out of the phone card (the table still shows it). */
+  hideOnMobile?: boolean;
 }
 
 /**
  * The dense list every queue uses (PRD component inventory: queue row). Rows open
  * with a click or Enter; sorting is local. Queue order defaults to whatever the page
  * passes in, which is always SLA risk first.
+ *
+ * Below md each row becomes a card: the first column on top, the other columns
+ * as a short meta line. Dense ledgers can pass `mobileCards={false}` to keep a
+ * scrolling table instead.
  */
 export function QueueTable<T>({
   rows,
@@ -32,6 +38,7 @@ export function QueueTable<T>({
   empty,
   rowClassName,
   caption,
+  mobileCards = true,
 }: {
   rows: T[] | undefined;
   columns: Column<T>[];
@@ -43,6 +50,7 @@ export function QueueTable<T>({
   empty: { icon?: React.ReactNode; title: string; body?: React.ReactNode; action?: React.ReactNode };
   rowClassName?: (row: T) => string | undefined;
   caption: string;
+  mobileCards?: boolean;
 }) {
   const navigate = useNavigate();
   const density = useUiStore((s) => s.density);
@@ -65,7 +73,8 @@ export function QueueTable<T>({
       if (active instanceof HTMLElement && (active.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(active.tagName))) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
 
-      const queueRows = Array.from(document.querySelectorAll<HTMLElement>("[data-queue-row]"));
+      // Only rows that are on screen: the table and the phone cards swap at md.
+      const queueRows = Array.from(document.querySelectorAll<HTMLElement>("[data-queue-row]")).filter((r) => r.getClientRects().length > 0);
       if (!queueRows.length) return;
 
       if (e.key === "j" || e.key === "ArrowDown") {
@@ -88,9 +97,58 @@ export function QueueTable<T>({
   if (loading || !sorted) return <SkeletonRows rows={6} />;
   if (sorted.length === 0) return <EmptyState {...empty} />;
 
+  const [first, ...rest] = columns;
+  const metaColumns = rest.filter((c) => !c.hideOnMobile);
+
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full border-collapse text-left">
+    <>
+    {mobileCards && first ? (
+      <ul className="divide-y divide-line-subtle md:hidden" aria-label={caption}>
+        {sorted.map((row) => {
+          const to = href?.(row);
+          const body = (
+            <>
+              <div className="min-w-0 flex-1">
+                <div className="min-w-0 text-[14px]">{first.cell(row)}</div>
+                {metaColumns.length ? (
+                  <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[13px] text-ink-muted">
+                    {metaColumns.map((c) => (
+                      <span key={c.key} className="inline-flex min-w-0 items-center gap-1.5">
+                        {typeof c.header === "string" && c.header ? <span className="text-ink-3">{c.header}</span> : null}
+                        {c.cell(row)}
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+              {to ? <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-ink-3" aria-hidden="true" /> : null}
+            </>
+          );
+          return (
+            <li key={rowKey(row)} className={cn(rowClassName?.(row))}>
+              {to ? (
+                <div
+                  role="link"
+                  tabIndex={0}
+                  data-queue-row="true"
+                  onClick={() => navigate(to)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") navigate(to);
+                  }}
+                  className="group flex min-h-[56px] cursor-pointer items-start gap-3 px-4 py-3.5 transition-colors hover:bg-hover focus-visible:bg-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-primary"
+                >
+                  {body}
+                </div>
+              ) : (
+                <div className="flex items-start gap-3 px-4 py-3.5">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    ) : null}
+    <div className={cn("overflow-x-auto", mobileCards && "hidden md:block")}>
+      <table className={cn("w-full border-collapse text-left", !mobileCards && "min-w-[640px]")}>
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr className="border-b border-line-subtle bg-surface-2">
@@ -102,8 +160,8 @@ export function QueueTable<T>({
                   scope="col"
                   style={c.width ? { width: c.width } : undefined}
                   className={cn(
-                    density === "compact" ? "h-8 px-3" : "h-9 px-4",
-                    "text-[11px] font-bold uppercase tracking-[0.06em] text-ink-3",
+                    density === "compact" ? "h-9 px-3" : "h-10 px-4",
+                    "text-[12px] font-medium text-ink-3",
                     c.align === "right" && "text-right",
                     c.className,
                   )}
@@ -113,7 +171,7 @@ export function QueueTable<T>({
                     <button
                       type="button"
                       onClick={() => setSort((s) => (s?.key === c.key ? (s.dir === 1 ? { key: c.key, dir: -1 } : null) : { key: c.key, dir: 1 }))}
-                      className={cn("inline-flex items-center gap-1 uppercase hover:text-ink", active && "text-ink")}
+                      className={cn("inline-flex items-center gap-1 hover:text-ink", active && "text-ink")}
                     >
                       {c.header}
                       {active ? sort?.dir === 1 ? <ArrowUp className="h-3 w-3" /> : <ArrowDown className="h-3 w-3" /> : null}
@@ -159,7 +217,7 @@ export function QueueTable<T>({
                   <td
                     key={c.key}
                     className={cn(
-                      density === "compact" ? "px-3 py-2 text-[13px]" : "px-4 py-3 text-[13.5px]",
+                      density === "compact" ? "px-3 py-2.5 text-[13.5px]" : "px-4 py-3.5 text-[14px]",
                       "align-middle",
                       c.align === "right" && "text-right",
                       c.className,
@@ -174,5 +232,6 @@ export function QueueTable<T>({
         </tbody>
       </table>
     </div>
+    </>
   );
 }

@@ -107,7 +107,7 @@ export function OfferDialog({ project, open, onOpenChange }: { project: Project;
         description={`${project.code} · ${project.title}`}
         footer={
           <>
-            <span className="mr-auto text-xs text-ink-3">Offer expires in 2 hours.</span>
+            <span className="mr-auto text-[13px] text-ink-3">Offer expires in 2 hours.</span>
             <Button variant="ghost" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
@@ -158,9 +158,9 @@ export function OfferDialog({ project, open, onOpenChange }: { project: Project;
                           {d.worked_with_me ? <Pill tone="success" dot={false} className="h-[18px] text-[10.5px]">Worked with you</Pill> : null}
                           {d.availability !== "available" ? <Pill tone="neutral" className="h-[18px] text-[10.5px]">{d.availability}</Pill> : null}
                         </span>
-                        <span className="block truncate text-xs text-ink-muted">{d.sub_categories.join(", ")}</span>
+                        <span className="block truncate text-[13px] text-ink-muted">{d.sub_categories.join(", ")}</span>
                       </span>
-                      <span className="shrink-0 text-right text-xs">
+                      <span className="shrink-0 text-right text-[13px]">
                         <span className="flex items-center justify-end gap-1 font-semibold">
                           <Star className="h-3 w-3 fill-warning-dot text-warning-dot" aria-hidden="true" />
                           {d.average_rating?.toFixed(1) ?? "New"}
@@ -183,12 +183,12 @@ export function OfferDialog({ project, open, onOpenChange }: { project: Project;
                   <div className="flex items-center gap-2">
                     <UserCheck className="h-4 w-4 text-doer" aria-hidden="true" />
                     <Code className="text-ink">{selected.doer_code}</Code>
-                    <span className="text-xs text-ink-3">Level {selected.level} · active {formatRelative(selected.last_active_at)}</span>
+                    <span className="text-[13px] text-ink-3">Level {selected.level} · active {formatRelative(selected.last_active_at)}</span>
                   </div>
-                  <p className="mt-1.5 text-xs text-ink-muted">
+                  <p className="mt-1.5 text-[13px] text-ink-muted">
                     The client sees this doer as <b>{CATEGORIES[discipline].expert}</b>.
                   </p>
-                  {atCap ? <p className="mt-1.5 text-xs font-semibold text-danger-ink">Already at three projects. Choose someone else.</p> : null}
+                  {atCap ? <p className="mt-1.5 text-[13px] font-semibold text-danger-ink">Already at three projects. Choose someone else.</p> : null}
                 </div>
                 <Field
                   label="Doer payout (INR)"
@@ -197,7 +197,7 @@ export function OfferDialog({ project, open, onOpenChange }: { project: Project;
                   hint={guidance !== null ? `Doers share ${REVENUE_SPLIT.doer}% of the quote. ${formatInr(guidance)} is left to offer.` : undefined}
                   aside={
                     guidance ? (
-                      <button type="button" className="text-xs font-semibold text-primary hover:underline" onClick={() => setPayout(minorToMajorString(guidance))}>
+                      <button type="button" className="text-[13px] font-semibold text-primary hover:underline" onClick={() => setPayout(minorToMajorString(guidance))}>
                         Use the rest
                       </button>
                     ) : null
@@ -232,7 +232,7 @@ export function OfferDialog({ project, open, onOpenChange }: { project: Project;
                   {({ id, describedBy }) => <Textarea id={id} value={scope} onChange={(e) => setScope(e.target.value)} rows={3} aria-describedby={describedBy} placeholder={additional ? "For example: all landing page copy and FAQ" : "Optional"} />}
                 </Field>
                 {scopePiiWarnings.length ? (
-                  <p className="flex items-start gap-2 rounded-lg border border-warning-dot/40 bg-warning-bg px-3 py-2 text-xs font-medium text-warning-ink">
+                  <p className="flex items-start gap-2 rounded-lg border border-warning-dot/40 bg-warning-bg px-3 py-2 text-[13px] font-medium text-warning-ink">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                     <span>Possible identity leak detected ({scopePiiWarnings.join(", ")}). Redact before sending.</span>
                   </p>
@@ -247,7 +247,7 @@ export function OfferDialog({ project, open, onOpenChange }: { project: Project;
               <div className="flex h-full min-h-60 flex-col items-center justify-center rounded-lg border border-dashed border-line-card p-6 text-center">
                 <UserCheck className="h-6 w-6 text-ink-3" aria-hidden="true" />
                 <p className="mt-2 text-sm font-semibold">Choose a doer</p>
-                <p className="mt-1 text-xs text-ink-3">Past doers first, then by rating.</p>
+                <p className="mt-1 text-[13px] text-ink-3">Past doers first, then by rating.</p>
               </div>
             )}
           </div>
@@ -262,9 +262,9 @@ export function MarginPreview({ quoteInr, otherPayouts, payout }: { quoteInr: nu
   const margin = quoteInr - otherPayouts - payout;
   const pct = quoteInr ? Math.round((margin / quoteInr) * 100) : 0;
   return (
-    <div className="rounded-lg border border-line-card p-3 text-xs">
+    <div className="rounded-lg border border-line-card p-3 text-[13px]">
       <div className="mb-2 flex items-center justify-between">
-        <span className="font-bold uppercase tracking-[0.06em] text-ink-3">Margin</span>
+        <span className="font-medium text-ink-3">Margin</span>
         <Pill tone={pct < 45 ? "warning" : "success"} dot={false}>{pct}% margin</Pill>
       </div>
       <div className="flex h-2 overflow-hidden rounded-full bg-subtle">

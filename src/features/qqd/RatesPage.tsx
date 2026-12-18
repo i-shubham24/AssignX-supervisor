@@ -23,7 +23,7 @@ export default function RatesPage() {
           <div className="overflow-x-auto">
             <table className="w-full text-left text-[13px]">
               <thead>
-                <tr className="border-b border-line-subtle bg-surface-2 text-[11px] font-bold uppercase tracking-[0.06em] text-ink-3">
+                <tr className="border-b border-line-subtle bg-surface-2 text-[12.5px] font-medium text-ink-3">
                   <th className="px-5 py-2.5">Category</th>
                   <th className="px-3 py-2.5">Scope</th>
                   <th className="px-3 py-2.5 text-right">Low</th>

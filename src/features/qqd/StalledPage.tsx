@@ -39,7 +39,7 @@ export default function StalledPage() {
 
   return (
     <>
-      <PageHeader title="Stalled" sub="Projects past their time limit, worst first." actions={<Pill tone={rows.length ? "danger" : "success"}>{rows.length} stalled</Pill>} />
+      <PageHeader title="Stalled" sub={isLoading ? "Projects past their time limit, worst first." : `${rows.length} past their time limit, worst first.`} />
       <Panel padded={false}>
         <QueueTable
           caption="Stalled projects"
@@ -53,10 +53,11 @@ export default function StalledPage() {
           columns={[
             { key: "p", header: "Project", cell: (r) => <ProjectCell p={r.p} /> },
             { key: "q", header: "Stuck at", width: "200px", cell: (r) => <span className="text-[13px] font-semibold">{r.s.queue}</span> },
-            { key: "s", header: "Status", width: "150px", cell: (r) => <StatusPill status={r.p.status} /> },
+            { key: "s", header: "Status", width: "150px", hideOnMobile: true, cell: (r) => <StatusPill status={r.p.status} /> },
             {
               key: "o",
               header: "Who acts",
+              hideOnMobile: true,
               width: "160px",
               cell: (r) => (
                 <span className="text-[13px]">

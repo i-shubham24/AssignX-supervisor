@@ -4,7 +4,6 @@ import { useProjects } from "@/api/hooks";
 import { useMe } from "@/providers/session";
 import { PageHeader, Panel, SlaClock } from "@/components/portal/kit";
 import { QueueTable } from "@/components/portal/QueueTable";
-import { Pill } from "@/components/portal/pills";
 import { Ago, ProjectCell } from "@/features/projects/cells";
 import { isActiveDoer, isQc } from "@/features/projects/queues";
 import { qcChecklistFor, SLA } from "@/lib/config";
@@ -38,7 +37,7 @@ export default function QcQueuePage() {
           empty={{ icon: <ClipboardCheck />, title: "Nothing to check", body: "Work shows up here when a doer marks it done." }}
           columns={[
             { key: "project", header: "Project", cell: (p) => <ProjectCell p={p} /> },
-            { key: "doer", header: "Submitted by", width: "140px", cell: (p) => <span className="font-mono text-xs font-semibold">{p.doers.filter(isActiveDoer).map((d) => d.doer_code).join(", ")}</span> },
+            { key: "doer", header: "Submitted by", width: "140px", hideOnMobile: true, cell: (p) => <span className="font-mono text-[13px] font-semibold">{p.doers.filter(isActiveDoer).map((d) => d.doer_code).join(", ")}</span> },
             {
               key: "qc",
               header: "Checklist",
@@ -46,13 +45,13 @@ export default function QcQueuePage() {
               cell: (p) => {
                 const total = p.category === "other" ? p.qc?.custom_checks.length ?? 0 : qcChecklistFor(p.category, p.category_raw).length;
                 const done = p.category === "other" ? p.qc?.custom_checks.filter((c) => c.done).length ?? 0 : qcChecklistFor(p.category, p.category_raw).filter((i) => p.qc?.checks[i.id]).length;
-                return <Pill tone={done && done === total ? "success" : done ? "warning" : "neutral"}>{done} of {total || "?"}</Pill>;
+                return <span className={done && done === total ? "font-medium text-success-ink" : "text-ink-muted"}>{done} of {total || "?"}</span>;
               },
             },
-            { key: "revisions", header: "Revision", width: "100px", cell: (p) => <span className="text-xs text-ink-muted">{p.revision_count ? `Round ${p.revision_count + 1}` : "First pass"}</span> },
+            { key: "revisions", header: "Revision", width: "100px", hideOnMobile: true, cell: (p) => <span className="text-[13px] text-ink-muted">{p.revision_count ? `Round ${p.revision_count + 1}` : "First pass"}</span> },
             { key: "sla", header: "Time left", width: "130px", cell: (p) => <SlaClock since={p.progress_updated_at} target={SLA.qc.target} escalate={SLA.qc.escalate} /> },
             { key: "deadline", header: "Client deadline", width: "140px", cell: (p) => <SlaClock deadline={p.deadline_utc} warnWithin={24 * HOUR} /> },
-            { key: "submitted", header: "Submitted", width: "110px", cell: (p) => <Ago at={p.progress_updated_at} /> },
+            { key: "submitted", header: "Submitted", width: "110px", hideOnMobile: true, cell: (p) => <Ago at={p.progress_updated_at} /> },
           ]}
         />
       </Panel>

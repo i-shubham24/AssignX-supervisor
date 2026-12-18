@@ -60,13 +60,13 @@ export default function LoginsPage() {
                 r.in_use ? (
                   <Link to={`/projects/${r.in_use.project_id}`} className="flex items-center gap-2 hover:underline">
                     <Code>{r.in_use.project_code}</Code>
-                    <span className="font-mono text-xs font-semibold">{r.in_use.doer_code}</span>
+                    <span className="font-mono text-[13px] font-semibold">{r.in_use.doer_code}</span>
                   </Link>
                 ) : (
                   <span className="text-ink-3">Free</span>
                 ),
             },
-            { key: "t", header: "Since", width: "130px", cell: (r) => <span className="text-ink-muted">{r.in_use?.since ? formatRelative(r.in_use.since) : ""}</span> },
+            { key: "t", hideOnMobile: true, header: "Since", width: "130px", cell: (r) => <span className="text-ink-muted">{r.in_use?.since ? formatRelative(r.in_use.since) : ""}</span> },
           ]}
         />
       </Panel>

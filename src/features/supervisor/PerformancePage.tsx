@@ -63,7 +63,7 @@ export default function PerformancePage() {
                 <Code>{p.code}</Code>
                 <Pill tone="danger" dot={false}>{FLAG_REASON[f.reason]}</Pill>
                 <span className="min-w-0 flex-1 truncate text-[13px]">{f.detail}</span>
-                <span className="text-xs text-ink-3">{formatRelative(f.raised_at)}</span>
+                <span className="text-[13px] text-ink-3">{formatRelative(f.raised_at)}</span>
                 <Pill tone={f.resolved_at ? "success" : "warning"}>{f.resolved_at ? "Resolved" : "Open"}</Pill>
               </li>
             ))}

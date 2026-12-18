@@ -71,7 +71,7 @@ export function RingGauge({
       </svg>
       <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
         <div className={cn("text-[30px] font-bold leading-none tracking-[-0.03em] tabular", light ? "text-white" : "text-ink")}>{label}</div>
-        {sub ? <div className={cn("mt-1 max-w-[70%] text-[11px] font-medium leading-tight", light ? "text-white/80" : "text-ink-3")}>{sub}</div> : null}
+        {sub ? <div className={cn("mt-1 max-w-[70%] text-[12.5px] font-medium leading-tight", light ? "text-white/80" : "text-ink-3")}>{sub}</div> : null}
       </div>
     </div>
   );
@@ -125,7 +125,7 @@ export function BarChart({ data, highlight, height = 180, className, unit = "", 
       </div>
       <div className="mt-2 flex gap-1.5">
         {data.map((d, i) => (
-          <span key={d.label} className={cn("flex-1 text-center text-[10.5px] font-medium", active === i ? "text-ink" : "text-ink-3")}>
+          <span key={d.label} className={cn("flex-1 text-center text-[12px] font-medium", active === i ? "text-ink" : "text-ink-3")}>
             {d.label}
           </span>
         ))}
@@ -202,7 +202,7 @@ export function SplitBar({ parts, className }: { parts: { label: string; value: 
       </div>
       <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
         {parts.map((p) => (
-          <span key={p.label} className="flex items-center gap-1.5 text-[11.5px] text-ink-muted">
+          <span key={p.label} className="flex items-center gap-1.5 text-[13px] text-ink-muted">
             <span className={cn("h-2 w-2 rounded-full", p.className)} aria-hidden="true" />
             {p.label} <b className="tabular text-ink">{p.value}</b>
           </span>

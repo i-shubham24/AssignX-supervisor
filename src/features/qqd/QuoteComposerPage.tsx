@@ -91,7 +91,7 @@ function Composer({ p }: { p: Project }) {
           <>
             <Code>{p.code}</Code>
             <CategoryBadge category={p.category} raw={p.category_raw} />
-            <UrgencyPill urgency={p.urgency} />
+            <UrgencyPill urgency={p.urgency} hideStandard />
             <StatusPill status={p.status} />
             {!quoted ? <SlaClock since={p.requeued_at ?? p.created_at} target={SLA.quote.target} escalate={SLA.quote.escalate} /> : null}
           </>
@@ -105,7 +105,7 @@ function Composer({ p }: { p: Project }) {
           <Panel title="Task details">
             <p className="prose-plain text-[14px] leading-relaxed text-ink-2">{p.description}</p>
             {(p.out_of_scope || isOutOfScopeCategory(p.category_raw) || /\b(homework|assignment|coursework|exam|dissertation|thesis|essay)\b/i.test(`${p.title} ${p.description}`)) ? (
-              <div className="mt-3 flex items-start gap-2 rounded-xl border border-warning-dot/40 bg-warning-bg p-3 text-xs font-medium text-warning-ink">
+              <div className="mt-3 flex items-start gap-2 rounded-xl border border-warning-dot/40 bg-warning-bg p-3 text-[13px] font-medium text-warning-ink">
                 <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>Possible out-of-scope academic or security request. Review and decline if it breaches service terms.</span>
               </div>
@@ -136,7 +136,7 @@ function Composer({ p }: { p: Project }) {
                     key={a.id}
                     type="button"
                     onClick={() => setPreview({ id: a.id, filename: a.filename, mime_type: a.mime_type, size_bytes: a.size_bytes, scan_status: a.scan_status, download_url: a.download_url, subtitle: `${a.kind} attachment` })}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-line-card bg-surface-2 px-2.5 py-1.5 text-xs font-medium hover:border-line"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-line-card bg-surface-2 px-2.5 py-1.5 text-[13px] font-medium hover:border-line"
                   >
                     <Paperclip className="h-3.5 w-3.5 text-ink-3" aria-hidden="true" />
                     {a.filename}
@@ -146,7 +146,7 @@ function Composer({ p }: { p: Project }) {
               </div>
             ) : null}
             {p.status === "awaiting_quote" ? (
-              <div className="mt-4 rounded-xl border border-line-card bg-surface-2 p-3 text-xs space-y-2.5">
+              <div className="mt-4 rounded-xl border border-line-card bg-surface-2 p-3 text-[13px] space-y-2.5">
                 {p.category === "other" ? (
                   <p className="font-semibold text-info-ink">Set an internal discipline before quoting, or decline academic / cyber-security work.</p>
                 ) : null}
@@ -220,7 +220,7 @@ function Composer({ p }: { p: Project }) {
                       </span>
                       <span className="text-ink-3">{formatMoney(b.high, currency)}</span>
                     </div>
-                    <div className="mt-0.5 text-center text-[11.5px] font-bold">{formatMoney(b.typical, currency)} typical</div>
+                    <div className="mt-0.5 text-center text-[13px] font-bold">{formatMoney(b.typical, currency)} typical</div>
                   </li>
                 ))}
               </ul>
@@ -236,7 +236,7 @@ function Composer({ p }: { p: Project }) {
                   { k: "Original quote", v: p.quote_amount_inr !== null ? `${formatInr(p.quote_amount_inr)} (unchanged)` : "" },
                 ]}
               />
-              <p className="mt-3 text-xs text-ink-3">{openChange.details}</p>
+              <p className="mt-3 text-[13px] text-ink-3">{openChange.details}</p>
               <div className="mt-4 flex flex-wrap gap-2">
                 <Button variant="primary" onClick={() => setChanging(true)}>Change this quote</Button>
                 <Button asChild variant="outline">
@@ -260,7 +260,7 @@ function Composer({ p }: { p: Project }) {
                   { k: "AssignX share", v: p.margin_inr !== null ? formatInr(p.margin_inr) : "" },
                 ]}
               />
-              {expired ? <p className="mt-3 text-xs text-warning-ink">The client can't pay an expired quote. It cancels itself 24 hours after expiry.</p> : null}
+              {expired ? <p className="mt-3 text-[13px] text-warning-ink">The client can't pay an expired quote. It cancels itself 24 hours after expiry.</p> : null}
               <div className="mt-4 flex flex-wrap gap-2">
                 {p.status === "awaiting_payment" && !expired ? (
                   <Button variant="primary" onClick={() => setChanging(true)}>Change quote</Button>
@@ -282,7 +282,7 @@ function Composer({ p }: { p: Project }) {
           ) : (
             <Panel title={isPaidRevisionTarget ? "Set paid revision quote" : changing ? "Change the quote" : "Set the quote"} actions={changing ? <Button size="xs" variant="ghost" onClick={() => setChanging(false)}>Cancel</Button> : null}>
               {isPaidRevisionTarget && p.client_revision_reason ? (
-                <p className="mb-3 rounded-xl bg-warning-bg p-3 text-xs text-warning-ink">
+                <p className="mb-3 rounded-xl bg-warning-bg p-3 text-[13px] text-warning-ink">
                   <b>Revision request (free limit reached):</b> {p.client_revision_reason}
                 </p>
               ) : null}
@@ -290,7 +290,7 @@ function Composer({ p }: { p: Project }) {
                 <Field label={`Client quote (${currency})`} required hint="One fixed price, paid upfront.">
                   {({ id, describedBy }) => (
                     <div className="relative">
-                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-xs font-semibold text-ink-3">{currency}</span>
+                      <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 font-mono text-[13px] font-semibold text-ink-3">{currency}</span>
                       <Input id={id} inputMode="decimal" value={amount} onChange={(e) => setAmount(e.target.value)} placeholder="0" className="pl-12 text-[15px] font-semibold tabular" aria-describedby={describedBy} />
                     </div>
                   )}
@@ -313,7 +313,7 @@ function Composer({ p }: { p: Project }) {
                 {split ? (
                   <div className="rounded-xl border border-line-card p-3 text-[12.5px]">
                     <div className="mb-2 flex items-center justify-between">
-                      <span className="font-bold uppercase tracking-[0.06em] text-ink-3">How it splits</span>
+                      <span className="font-medium text-ink-3">How it splits</span>
                       <SideTag side="internal" />
                     </div>
                     <div className="grid grid-cols-3 gap-2 tabular">
@@ -321,14 +321,14 @@ function Composer({ p }: { p: Project }) {
                       <span><span className="block text-ink-3">Supervisor {REVENUE_SPLIT.supervisor}%</span>{formatInr(split.supervisor)}</span>
                       <span><span className="block text-ink-3">AssignX {PLATFORM_SHARE_PERCENT}%</span><b>{formatInr(split.platform)}</b></span>
                     </div>
-                    <p className="mt-2 text-[11px] text-ink-3">All doers on the project share the doer amount.</p>
+                    <p className="mt-2 text-[12.5px] text-ink-3">All doers on the project share the doer amount.</p>
                   </div>
                 ) : null}
 
                 <Button variant="primary" size="lg" className="w-full" disabled={expiryPast || !amount} loading={send.isPending} onClick={() => send.mutate(undefined)}>
                   <Send /> Send quote
                 </Button>
-                <p className="text-center text-[11.5px] text-ink-3">The client sees you as Coordinator.</p>
+                <p className="text-center text-[13px] text-ink-3">The client sees you as Coordinator.</p>
               </div>
             </Panel>
           )}

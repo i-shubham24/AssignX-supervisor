@@ -131,7 +131,7 @@ function AttentionSection({ data }: { data: NonNullable<ReturnType<typeof usePay
               <Code>{po.project_code ?? "Project"}</Code>
               <span className="font-semibold">{po.payee ?? (po.role === "supervisor" ? "Supervisor" : "Doer")}</span>
               <Pill tone={po.kind === "failed" ? "danger" : "warning"}>{po.kind === "failed" ? "Failed payout" : "Stuck payout"}</Pill>
-              <span className="min-w-0 flex-1 text-xs text-ink-3">{po.reason}</span>
+              <span className="min-w-0 flex-1 text-[13px] text-ink-3">{po.reason}</span>
               <b className="tabular">{formatInr(po.net_inr)}</b>
               {po.kind === "failed" && po.role === "doer" && po.project_doer_id ? (
                 <Button size="xs" variant="outline" loading={retryDoer.isPending} onClick={() => retryDoer.mutate(po.project_doer_id!)}>
@@ -149,7 +149,7 @@ function AttentionSection({ data }: { data: NonNullable<ReturnType<typeof usePay
               <AlertTriangle className="h-4 w-4 text-warning-dot" aria-hidden="true" />
               <Code>{rf.project_code ?? "Refund"}</Code>
               <Pill tone={rf.kind === "stuck" ? "warning" : "danger"}>{rf.kind === "stuck" ? "Stuck refund" : "Failed refund"}</Pill>
-              <span className="min-w-0 flex-1 text-xs text-ink-3">{rf.reason}</span>
+              <span className="min-w-0 flex-1 text-[13px] text-ink-3">{rf.reason}</span>
               <b className="tabular">{formatInr(rf.amount_inr)}</b>
               {rf.kind === "stuck" ? (
                 <Button size="xs" variant="outline" onClick={() => { setRfndId(""); setResolving(rf); }}>
@@ -267,7 +267,7 @@ function DisbursementCard({ item }: { item: DisbursementItem }) {
         <div className="min-w-0 overflow-x-auto">
           <table className="w-full text-left text-[13px]">
             <thead>
-              <tr className="border-b border-line-subtle bg-surface-2 text-[11px] font-bold uppercase tracking-[0.06em] text-ink-3">
+              <tr className="border-b border-line-subtle bg-surface-2 text-[12.5px] font-medium text-ink-3">
                 <th className="px-5 py-2">Payee</th>
                 <th className="px-3 py-2 text-right">Gross</th>
                 <th className="px-3 py-2 text-right">TDS</th>
@@ -354,7 +354,7 @@ function LineRow({ l }: { l: DisbursementLine }) {
     <tr>
       <td className="px-5 py-3">
         <div className="font-mono text-[13px] font-bold">{l.doer_code}</div>
-        <div className="text-[11.5px] text-ink-3">{CATEGORIES[l.discipline].short}{l.liability_decision ? `, liability: ${l.liability_decision.replace(/_/g, " ")}` : ""}</div>
+        <div className="text-[13px] text-ink-3">{CATEGORIES[l.discipline].short}{l.liability_decision ? `, liability: ${l.liability_decision.replace(/_/g, " ")}` : ""}</div>
       </td>
       <td className="px-3 py-3 text-right tabular">{formatInr(l.gross_inr)}</td>
       <td className="px-3 py-3 text-right tabular">
@@ -367,7 +367,7 @@ function LineRow({ l }: { l: DisbursementLine }) {
         {l.status === "paid" ? (
           <Tip content={`${l.executed_by} at ${l.executed_at ? formatDateTime(l.executed_at) : ""}, ref ${l.provider_ref}`}><span><Pill tone="success">Paid</Pill></span></Tip>
         ) : l.status === "failed" ? (
-          <div><Pill tone="danger">Failed</Pill><div className="mt-0.5 max-w-[200px] text-[11px] text-danger-ink">{l.failure_reason}</div></div>
+          <div><Pill tone="danger">Failed</Pill><div className="mt-0.5 max-w-[200px] text-[12.5px] text-danger-ink">{l.failure_reason}</div></div>
         ) : l.status === "withheld" ? (
           <Pill tone="neutral">Withheld</Pill>
         ) : (
@@ -451,7 +451,7 @@ function SupervisorRow({ projectId, line }: { projectId: string; line: Superviso
     <tr className="bg-surface-2/40">
       <td className="px-5 py-3">
         <div className="text-[13px] font-bold">{line.name ?? "Supervisor"}</div>
-        <div className="text-[11.5px] text-ink-3">Supervisor share (33%)</div>
+        <div className="text-[13px] text-ink-3">Supervisor share (33%)</div>
       </td>
       <td className="px-3 py-3 text-right tabular">{formatInr(line.gross_inr)}</td>
       <td className="px-3 py-3 text-right tabular">
@@ -466,7 +466,7 @@ function SupervisorRow({ projectId, line }: { projectId: string; line: Superviso
             <span><Pill tone="success">Paid</Pill></span>
           </Tip>
         ) : line.status === "failed" ? (
-          <div><Pill tone="danger">Failed</Pill><div className="mt-0.5 max-w-[200px] text-[11px] text-danger-ink">{line.failure_reason}</div></div>
+          <div><Pill tone="danger">Failed</Pill><div className="mt-0.5 max-w-[200px] text-[12.5px] text-danger-ink">{line.failure_reason}</div></div>
         ) : line.status === "executing" ? (
           <Pill tone="warning">Sending</Pill>
         ) : (

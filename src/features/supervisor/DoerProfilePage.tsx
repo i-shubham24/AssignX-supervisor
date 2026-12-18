@@ -64,8 +64,8 @@ export default function DoerProfilePage() {
           <>
             <Code>{d.doer_code}</Code>
             <Pill tone={d.verification_status === "verified" ? "success" : "warning"}>{d.verification_status}</Pill>
-            <Pill tone={d.status === "active" ? "neutral" : "danger"}>{d.status}</Pill>
-            <Pill tone="neutral">{d.availability}</Pill>
+            {d.status !== "active" ? <Pill tone="danger">{d.status}</Pill> : null}
+            <span className="capitalize">{d.availability}</span>
           </>
         }
         title={d.full_name}
@@ -118,12 +118,12 @@ export default function DoerProfilePage() {
             />
             <div className="mt-4 flex flex-wrap gap-1">{d.fields.map((f) => <CategoryBadge key={f} category={f} />)}</div>
             {ratingFlag ? (
-              <p className="mt-4 rounded-xl bg-warning-bg p-3 text-xs font-semibold text-warning-ink">
+              <p className="mt-4 rounded-xl bg-warning-bg p-3 text-[13px] font-semibold text-warning-ink">
                 {demotionRisk ? "Rating below 3.5: demotion review required." : "Rating below 4.0. Flagged for review and cannot level up."}
               </p>
             ) : null}
             {d.status === "removed" ? (
-              <p className="mt-4 rounded-xl bg-danger-bg p-3 text-xs font-semibold text-danger-ink">
+              <p className="mt-4 rounded-xl bg-danger-bg p-3 text-[13px] font-semibold text-danger-ink">
                 Removed and PAN-hash blacklisted. Cleared payouts remain payable separately.
               </p>
             ) : null}
@@ -131,15 +131,15 @@ export default function DoerProfilePage() {
 
           {(d.conduct_log ?? []).length ? (
             <Panel title="Conduct & review log">
-              <ul className="space-y-2.5 text-xs">
+              <ul className="space-y-2.5 text-[13px]">
                 {(d.conduct_log ?? []).map((entry) => (
                   <li key={entry.id} className="rounded-lg border border-line-card bg-surface-2 p-2.5">
                     <div className="flex items-center justify-between gap-2 font-bold text-ink">
                       <span className="flex items-center gap-1 capitalize"><ShieldAlert className="h-3.5 w-3.5 text-warning-ink" />{entry.action.replace(/_/g, " ")}</span>
-                      <span className="text-[11px] font-normal text-ink-3">{formatRelative(entry.created_at)}</span>
+                      <span className="text-[12.5px] font-normal text-ink-3">{formatRelative(entry.created_at)}</span>
                     </div>
                     <p className="mt-1 text-ink-2">{entry.reason}</p>
-                    <p className="mt-0.5 text-[11px] text-ink-3">By {entry.actor_label}</p>
+                    <p className="mt-0.5 text-[12.5px] text-ink-3">By {entry.actor_label}</p>
                   </li>
                 ))}
               </ul>
@@ -158,8 +158,8 @@ export default function DoerProfilePage() {
             columns={[
               { key: "p", header: "Project", cell: (p) => <ProjectCell p={p} /> },
               { key: "s", header: "Status", width: "140px", cell: (p) => <StatusPill status={p.status} /> },
-              { key: "pay", header: "Payout", width: "120px", cell: (p) => <span className="tabular font-semibold">{formatInr(p.doers.find((x) => x.doer_id === d.id)?.payout_amount_inr ?? 0)}</span> },
-              { key: "u", header: "Updated", width: "110px", cell: (p) => <Ago at={p.updated_at} /> },
+              { key: "pay", hideOnMobile: true, header: "Payout", width: "120px", cell: (p) => <span className="tabular font-semibold">{formatInr(p.doers.find((x) => x.doer_id === d.id)?.payout_amount_inr ?? 0)}</span> },
+              { key: "u", hideOnMobile: true, header: "Updated", width: "110px", cell: (p) => <Ago at={p.updated_at} /> },
             ]}
           />
         </Panel>

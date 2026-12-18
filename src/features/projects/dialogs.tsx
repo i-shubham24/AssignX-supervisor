@@ -115,7 +115,7 @@ export function SnapshotDialog({ project, open, onOpenChange }: { project: Proje
         <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-line-card bg-surface-2 px-4 py-8 text-center transition-colors hover:border-client/50">
           <ImagePlus className="h-6 w-6 text-ink-3" aria-hidden="true" />
           <span className="mt-2 text-sm font-semibold">{file?.name ?? "Choose an image"}</span>
-          <span className="mt-0.5 text-xs text-ink-3">A flat PNG, JPG or WebP image.</span>
+          <span className="mt-0.5 text-[13px] text-ink-3">A flat PNG, JPG or WebP image.</span>
           <input
             type="file"
             accept="image/jpeg,image/png,image/webp"

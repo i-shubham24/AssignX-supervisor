@@ -87,7 +87,7 @@ function SourcingCard({ p, onOffer }: { p: Project; onOffer: () => void }) {
         <Button variant="primary" onClick={onOffer}>
           <UserPlus /> {p.failed_offer_count >= 2 ? "Raise and re-offer" : "Offer to a doer"}
         </Button>
-        {unlocked ? <Pill tone="warning" dot={false}>Open pool unlocked</Pill> : <span className="text-xs text-ink-3">{p.failed_offer_count} of {OPEN_POOL_AFTER_FAILED_OFFERS} failed offers or 2h SLA until open pool</span>}
+        {unlocked ? <Pill tone="warning" dot={false}>Open pool unlocked</Pill> : <span className="text-[13px] text-ink-3">{p.failed_offer_count} of {OPEN_POOL_AFTER_FAILED_OFFERS} failed offers or 2h SLA until open pool</span>}
         <Button asChild variant="ghost" size="sm" className="ml-auto">
           <Link to={`/projects/${p.id}`}>Open <ArrowRight /></Link>
         </Button>

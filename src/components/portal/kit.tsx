@@ -30,21 +30,21 @@ export function PageHeader({
   const reduce = useReducedMotion();
   return (
     <motion.header
-      className={cn("mb-5 flex flex-wrap items-end justify-between gap-4", className)}
+      className={cn("mb-5 flex flex-wrap items-end justify-between gap-3 sm:mb-6", className)}
       initial={reduce ? false : { opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.4, ease: EASE }}
     >
       <div className="min-w-0">
         {back ? (
-          <Link to={back.to} className="group mb-1.5 inline-flex items-center gap-1 text-xs font-semibold text-ink-muted transition-colors hover:text-ink">
+          <Link to={back.to} className="group mb-2 inline-flex min-h-8 items-center gap-1 text-[13px] font-medium text-ink-muted transition-colors hover:text-ink">
             <ArrowLeft className="h-3.5 w-3.5 transition-transform group-hover:-translate-x-0.5" aria-hidden="true" />
             {back.label}
           </Link>
         ) : null}
-        {eyebrow ? <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[13px] font-medium text-ink-3">{eyebrow}</div> : null}
-        <h1 className="flex flex-wrap items-center gap-3 text-[22px] font-extrabold leading-[1.2] tracking-[-0.03em] text-ink sm:text-[26px]">{title}</h1>
-        {sub ? <p className="mt-1 max-w-3xl text-[13.5px] text-ink-muted">{sub}</p> : null}
+        {eyebrow ? <div className="mb-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[13px] text-ink-3">{eyebrow}</div> : null}
+        <h1 className="flex flex-wrap items-center gap-3 text-[22px] font-bold leading-[1.2] tracking-[-0.02em] text-ink sm:text-[26px]">{title}</h1>
+        {sub ? <p className="mt-1.5 max-w-3xl text-[14px] text-ink-muted">{sub}</p> : null}
       </div>
       {actions ? <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">{actions}</div> : null}
     </motion.header>
@@ -84,15 +84,15 @@ export function Panel({
       )}
     >
       {title || actions ? (
-        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line-subtle px-4 py-3">
+        <header className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line-subtle px-4 py-3 sm:px-5">
           <div className="min-w-0">
-            {title ? <h2 className="text-[14px] font-bold tracking-[-0.01em] text-ink">{title}</h2> : null}
-            {sub ? <p className="mt-0.5 text-xs text-ink-3">{sub}</p> : null}
+            {title ? <h2 className="text-[15px] font-semibold tracking-[-0.01em] text-ink">{title}</h2> : null}
+            {sub ? <p className="mt-0.5 text-[13px] text-ink-3">{sub}</p> : null}
           </div>
-          {actions ? <div className="flex shrink-0 items-center gap-1.5">{actions}</div> : null}
+          {actions ? <div className="flex min-w-0 flex-wrap items-center gap-2">{actions}</div> : null}
         </header>
       ) : null}
-      <div className={cn(padded && "p-4", bodyClassName)}>{children}</div>
+      <div className={cn(padded && "p-4 sm:p-5", bodyClassName)}>{children}</div>
     </section>
   );
 }
@@ -119,11 +119,11 @@ export function StatCard({
   const body = (
     <>
       <div className="flex items-start justify-between gap-2">
-        <span className="pt-1 text-[13px] font-medium text-ink-muted">{label}</span>
+        <span className="pt-1 text-[14px] font-medium text-ink-muted">{label}</span>
         {icon ? (
           <span
             className={cn(
-              "flex h-8 w-8 items-center justify-center rounded-full border [&>svg]:h-4 [&>svg]:w-4",
+              "flex h-9 w-9 items-center justify-center rounded-full border [&>svg]:h-4 [&>svg]:w-4",
               tone === "primary" ? "border-primary/20 bg-primary-light text-primary" : tone === "warning" ? "border-warning-dot/25 bg-warning-bg text-warning-ink" : tone === "danger" ? "border-danger-dot/25 bg-danger-bg text-danger-ink" : "border-line-card bg-surface-2 text-ink-muted",
             )}
             aria-hidden="true"
@@ -132,14 +132,14 @@ export function StatCard({
           </span>
         ) : null}
       </div>
-      <div className="mt-3 text-[30px] font-bold leading-none tracking-[-0.03em] tabular text-ink">
+      <div className="mt-3 text-[28px] font-bold leading-none tracking-[-0.03em] tabular text-ink sm:text-[30px]">
         {loading ? <span className="skeleton inline-block h-8 w-16 align-middle" aria-hidden="true" /> : value}
       </div>
-      {foot ? <div className="mt-2 text-xs font-medium text-ink-3">{foot}</div> : null}
+      {foot ? <div className="mt-2 text-[13px] text-ink-3">{foot}</div> : null}
     </>
   );
   const cls = cn(
-    "block min-w-0 rounded-2xl border border-line-card bg-surface p-5 shadow-soft-sm transition-[box-shadow,border-color,transform] duration-200",
+    "block min-w-0 rounded-2xl border border-line-card bg-surface p-4 shadow-soft-sm transition-[box-shadow,border-color,transform] duration-200 sm:p-5",
     to && "hover:-translate-y-0.5 hover:border-line hover:shadow-soft-md",
     tone === "danger" && "border-danger-dot/30",
   );
@@ -158,12 +158,12 @@ export function EmptyState({ icon, title, body, action, className }: { icon?: Re
   return (
     <div className={cn("flex flex-col items-center justify-center px-6 py-12 text-center", className)}>
       {icon ? (
-        <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-xl bg-primary-light text-primary [&>svg]:h-5 [&>svg]:w-5" aria-hidden="true">
+        <span className="mb-3 flex h-11 w-11 items-center justify-center rounded-full bg-surface-2 text-ink-3 [&>svg]:h-5 [&>svg]:w-5" aria-hidden="true">
           {icon}
         </span>
       ) : null}
-      <p className="text-[15px] font-bold text-ink">{title}</p>
-      {body ? <div className="mt-1 max-w-sm text-[13px] leading-relaxed text-ink-muted">{body}</div> : null}
+      <p className="text-[15px] font-semibold text-ink">{title}</p>
+      {body ? <div className="mt-1 max-w-sm text-[14px] leading-relaxed text-ink-muted">{body}</div> : null}
       {action ? <div className="mt-4 flex flex-wrap justify-center gap-2">{action}</div> : null}
     </div>
   );
@@ -221,7 +221,8 @@ export function Money({ amount, currency = "INR", className, precise }: { amount
 /* SLA clock ------------------------------------------------------------ */
 
 const SLA_STYLE: Record<SlaReading["state"], string> = {
-  ok: "bg-neutral-bg text-neutral-ink",
+  // On time is ordinary text; only due soon and late get a coloured chip.
+  ok: "px-0 text-ink-muted",
   due_soon: "bg-warning-bg text-warning-ink",
   breached: "bg-danger-bg text-danger-ink",
   escalated: "bg-danger-ink text-inverse",
@@ -244,10 +245,10 @@ export function SlaClock({
 }) {
   const now = useNow();
   const reading = deadline !== undefined ? readDeadline(deadline, warnWithin ?? 0, now) : readSla(since, target ?? 0, escalate ?? Infinity, now);
-  if (!reading) return <span className="text-xs text-ink-3">No deadline</span>;
+  if (!reading) return <span className="text-[13px] text-ink-3">No deadline</span>;
   return (
-    <span className={cn("inline-flex h-[22px] items-center gap-1 whitespace-nowrap rounded-md px-1.5 text-[11.5px] font-semibold tabular", SLA_STYLE[reading.state], className)}>
-      <Clock className="h-3 w-3" aria-hidden="true" />
+    <span className={cn("inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-md px-2 text-[12.5px] font-medium tabular", SLA_STYLE[reading.state], className)}>
+      <Clock className="h-3.5 w-3.5" aria-hidden="true" />
       {reading.label}
       {reading.state === "escalated" ? <span className="sr-only">, escalated to lead</span> : null}
     </span>
@@ -261,7 +262,7 @@ export function KeyValue({ items, className, cols = 2 }: { items: { k: React.Rea
     <dl className={cn("grid gap-x-6 gap-y-3", cols === 1 ? "grid-cols-1" : cols === 2 ? "grid-cols-1 min-[420px]:grid-cols-2" : "grid-cols-2 sm:grid-cols-3", className)}>
       {items.map((item, i) => (
         <div key={i} className="min-w-0">
-          <dt className="text-[11.5px] font-semibold uppercase tracking-[0.05em] text-ink-3">{item.k}</dt>
+          <dt className="text-[13px] text-ink-3">{item.k}</dt>
           <dd className="mt-0.5 text-sm text-ink">{item.v}</dd>
         </div>
       ))}
@@ -305,14 +306,14 @@ export function Segmented<T extends string>({
             aria-pressed={active}
             onClick={() => onChange(o.value)}
             className={cn(
-              "relative inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3 text-[13px] font-semibold transition-colors",
+              "relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-[13.5px] font-medium transition-colors sm:h-8",
               active ? "text-ink" : "text-ink-muted hover:text-ink",
             )}
           >
             {active ? <motion.span layoutId={`seg-${ariaLabel}`} className="absolute inset-0 rounded-full bg-surface shadow-soft-sm ring-1 ring-line-card" transition={{ type: "spring", stiffness: 500, damping: 38 }} /> : null}
             <span className="relative">{o.label}</span>
             {o.count !== undefined ? (
-              <span className={cn("relative rounded px-1 text-[11px] tabular", active ? "bg-primary-light text-primary-ink" : "bg-subtle text-ink-3")}>{o.count}</span>
+              <span className={cn("relative tabular", active ? "text-ink-muted" : "text-ink-3")}>{o.count}</span>
             ) : null}
           </button>
         );
@@ -339,8 +340,7 @@ export function Avatar({ name, className, tone = "neutral" }: { name: string; cl
 
 export function DemoNote({ children, className }: { children: React.ReactNode; className?: string }) {
   return (
-    <div className={cn("flex flex-wrap items-center gap-2 rounded-lg border border-dashed border-violet-dot/40 bg-violet-bg/60 px-3 py-2 text-xs text-violet-ink", className)}>
-      <span className="rounded bg-violet-ink px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.06em] text-inverse">Demo</span>
+    <div className={cn("flex flex-wrap items-center gap-2 rounded-lg bg-surface-2 px-3 py-2 text-[13px] text-ink-muted", className)}>
       {children}
     </div>
   );

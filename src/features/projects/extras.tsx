@@ -37,7 +37,7 @@ export function RevisionBanner({ p }: { p: Project }) {
           Client asked for changes ({p.revision_count} of {FREE_REVISIONS} free)
         </div>
         <p className="mt-0.5 text-ink-2">{p.client_revision_reason}</p>
-        {p.revision_count >= FREE_REVISIONS ? <p className="mt-1 text-xs text-ink-3">All free revisions used. Additional changes require a paid quote from QQD.</p> : null}
+        {p.revision_count >= FREE_REVISIONS ? <p className="mt-1 text-[13px] text-ink-3">All free revisions used. Additional changes require a paid quote from QQD.</p> : null}
       </div>
     </div>
   );
@@ -111,7 +111,7 @@ export function ReplaceDoerButton({ d }: { d: ProjectDoer }) {
             <Field label="Why" hint="Internal only.">
               {({ id, describedBy }) => <Textarea id={id} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} aria-describedby={describedBy} autoFocus />}
             </Field>
-            <p className="mt-3 text-xs text-ink-3">Remember to remove their access in the workspace too.</p>
+            <p className="mt-3 text-[13px] text-ink-3">Remember to remove their access in the workspace too.</p>
           </DialogContent>
         </Dialog>
       ) : null}
@@ -136,7 +136,7 @@ export function HistoryPanel({ p }: { p: Project }) {
             <li key={e.id} className="relative border-l border-line-card pb-3 pl-4 last:pb-0">
               <span className="absolute -left-[4.5px] top-1.5 h-2 w-2 rounded-full bg-primary" aria-hidden="true" />
               <div className="text-[13px] text-ink">{e.text}</div>
-              <div className="text-[11.5px] text-ink-3">
+              <div className="text-[13px] text-ink-3">
                 {e.actor_label} · {formatRelative(e.created_at)}
               </div>
             </li>

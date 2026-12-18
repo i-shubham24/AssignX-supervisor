@@ -4,7 +4,7 @@ import { useOperators, useTickets } from "@/api/hooks";
 import { useMe } from "@/providers/session";
 import { PageHeader, Panel, Segmented, SlaClock } from "@/components/portal/kit";
 import { QueueTable } from "@/components/portal/QueueTable";
-import { Code, Pill } from "@/components/portal/pills";
+import { Code, Pill, PriorityText } from "@/components/portal/pills";
 import { Ago } from "@/features/projects/cells";
 import { TICKET_CATEGORY, TICKET_PRIORITY, TICKET_STATUS } from "@/lib/config";
 import type { Ticket } from "@/types/domain";
@@ -56,16 +56,19 @@ export default function TicketsPage() {
               header: "Ticket",
               cell: (t) => (
                 <div className="min-w-0">
-                  <div className="flex items-center gap-2"><Code>{t.reference}</Code><span className="text-[11.5px] text-ink-3">{SOURCE[t.source]}</span>{t.project_code ? <Code>{t.project_code}</Code> : null}</div>
-                  <div className="mt-0.5 truncate text-[13.5px] font-semibold">{t.subject}</div>
-                  <div className="text-xs text-ink-3">{t.requester.role === "doer" ? "Doer" : t.requester.role === "client" ? "Client" : "Internal"}: {t.requester.label}</div>
+                  <div className="truncate text-[14px] font-semibold">{t.subject}</div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[13px] text-ink-3">
+                    <Code>{t.reference}</Code>
+                    <span>{t.requester.role === "doer" ? "Doer" : t.requester.role === "client" ? "Client" : "Internal"}: {t.requester.label}</span>
+                    <span className="hidden lg:inline">{SOURCE[t.source]}</span>
+                  </div>
                 </div>
               ),
             },
-            { key: "c", header: "Category", width: "150px", cell: (t) => <span className="text-[13px]">{TICKET_CATEGORY[t.category]}</span> },
-            { key: "p", header: "Priority", width: "110px", sort: (t) => TICKET_PRIORITY[t.priority].rank, cell: (t) => <Pill tone={TICKET_PRIORITY[t.priority].tone}>{TICKET_PRIORITY[t.priority].label}</Pill> },
+            { key: "c", header: "Category", width: "150px", hideOnMobile: true, cell: (t) => <span className="text-[13.5px]">{TICKET_CATEGORY[t.category]}</span> },
+            { key: "p", header: "Priority", width: "110px", sort: (t) => TICKET_PRIORITY[t.priority].rank, cell: (t) => <PriorityText priority={t.priority} /> },
             { key: "s", header: "Status", width: "160px", cell: (t) => <Pill tone={TICKET_STATUS[t.status].tone}>{TICKET_STATUS[t.status].label}</Pill> },
-            { key: "o", header: "Owner", width: "140px", cell: (t) => <span className="text-[13px]">{operators.find((o) => o.id === t.owner_id)?.full_name ?? <span className="text-ink-3">Unassigned</span>}</span> },
+            { key: "o", header: "Owner", width: "140px", hideOnMobile: true, cell: (t) => <span className="text-[13.5px]">{operators.find((o) => o.id === t.owner_id)?.full_name ?? <span className="text-ink-3">Unassigned</span>}</span> },
             {
               key: "sla",
               header: "Due",

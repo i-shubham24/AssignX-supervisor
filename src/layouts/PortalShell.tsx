@@ -142,7 +142,10 @@ function Sidebar({ inDrawer = false, onClose }: { inDrawer?: boolean; onClose?: 
               <div className="text-[15px] font-extrabold tracking-[-0.02em] text-ink">
                 AssignX<span className="text-primary">.</span>
               </div>
-              <div className="text-[11.5px] text-ink-3">Supervisor portal</div>
+              <div className="text-[12.5px] text-ink-3">
+                {SEGMENTS[me.segment].label}
+                {me.is_lead ? " lead" : ""}
+              </div>
             </div>
           ) : (
             <div className="text-[15px] font-extrabold text-ink" aria-label="AssignX">
@@ -150,7 +153,7 @@ function Sidebar({ inDrawer = false, onClose }: { inDrawer?: boolean; onClose?: 
             </div>
           )}
           {inDrawer ? (
-            <button onClick={onClose} className="rounded-lg p-1.5 text-ink-3 hover:bg-hover hover:text-ink" aria-label="Close menu">
+            <button onClick={onClose} className="flex h-10 w-10 items-center justify-center rounded-lg text-ink-3 hover:bg-hover hover:text-ink" aria-label="Close menu">
               <X className="h-4 w-4" />
             </button>
           ) : (
@@ -162,14 +165,6 @@ function Sidebar({ inDrawer = false, onClose }: { inDrawer?: boolean; onClose?: 
           )}
         </div>
 
-        {!collapsed ? (
-          <div className="mx-3 mt-3 flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 ring-1 ring-line-card">
-            <span className="h-2 w-2 rounded-full bg-segment" aria-hidden="true" />
-            <span className="text-[12.5px] font-bold text-ink-2">{SEGMENTS[me.segment].label}</span>
-            {me.is_lead ? <span className="ml-auto rounded-full bg-subtle px-1.5 py-0.5 text-[10px] font-bold uppercase text-ink-muted">Lead</span> : null}
-          </div>
-        ) : null}
-
         <nav
           className={cn(
             "min-h-0 flex-1 overflow-y-auto px-3 pb-3 pt-1",
@@ -179,7 +174,7 @@ function Sidebar({ inDrawer = false, onClose }: { inDrawer?: boolean; onClose?: 
         >
           {groups.map((group) => (
             <div key={group ?? "root"} className="mt-3">
-              {group && !collapsed ? <div className="px-2.5 pb-1.5 text-[11px] font-semibold text-ink-3">{group}</div> : null}
+              {group && !collapsed ? <div className="px-2.5 pb-1.5 text-[12.5px] font-medium text-ink-3">{group}</div> : null}
               {group && collapsed ? <div className="mx-auto mb-2 h-px w-8 bg-line-card" /> : null}
               <ul className="flex flex-col gap-0.5">
                 {items
@@ -194,7 +189,7 @@ function Sidebar({ inDrawer = false, onClose }: { inDrawer?: boolean; onClose?: 
                         end={item.to === "/"}
                         className={cn(
                           "group relative flex items-center rounded-xl transition-colors duration-150",
-                          collapsed ? "mx-auto h-10 w-10 justify-center" : "h-10 gap-2.5 px-2.5 text-[13.5px]",
+                          collapsed ? "mx-auto h-10 w-10 justify-center" : "h-11 gap-2.5 px-2.5 text-[14px] lg:h-10",
                           isActive ? "bg-gradient-to-b from-primary-from to-primary-to font-semibold text-white shadow-[0_4px_12px_rgba(238,107,80,0.3)]" : "font-medium text-ink-muted hover:bg-hover hover:text-ink",
                         )}
                       >
@@ -236,7 +231,7 @@ function Sidebar({ inDrawer = false, onClose }: { inDrawer?: boolean; onClose?: 
             {!collapsed ? (
               <div className="min-w-0 flex-1 leading-tight">
                 <div className="truncate text-[13px] font-bold text-ink">{me.full_name}</div>
-                <div className="truncate text-[11.5px] text-ink-3">{me.email}</div>
+                <div className="truncate text-[12.5px] text-ink-3">{me.email}</div>
               </div>
             ) : null}
             <Tip content="Settings" side={collapsed ? "right" : "top"}>
@@ -280,7 +275,6 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
         </span>
       </button>
       <div className="ml-auto flex shrink-0 items-center gap-2">
-        {env.demoMode ? <span className="hidden rounded-full border border-dashed border-violet-dot/50 bg-violet-bg px-2.5 py-1 text-[11px] font-bold text-violet-ink md:inline">Demo data</span> : null}
         <label className="flex h-10 items-center gap-2 rounded-full border border-line-card bg-surface px-2 text-[13px] font-semibold text-ink-2 shadow-soft-sm sm:pl-3">
           <span className="hidden sm:inline">On duty</span>
           <Switch.Root defaultChecked={me.on_duty} onCheckedChange={(v) => duty.mutate(v)} className="relative h-5 w-9 rounded-full bg-muted transition-colors data-[state=checked]:bg-success-dot" aria-label="On duty">
@@ -337,9 +331,9 @@ function NotificationsButton() {
                     <span className={cn("mt-1.5 h-2 w-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : toneDot[n.tone])} aria-hidden="true" />
                     {!n.read_at ? <span className="sr-only">Unread.</span> : null}
                     <span className="min-w-0">
-                      <span className="block text-[13px] font-bold text-ink">{n.title}</span>
-                      <span className="block text-[12.5px] leading-snug text-ink-muted">{n.body}</span>
-                      <span className="mt-0.5 block text-[11px] text-ink-3">{formatRelative(n.created_at)}</span>
+                      <span className="block text-[14px] font-semibold text-ink">{n.title}</span>
+                      <span className="block text-[13px] leading-snug text-ink-muted">{n.body}</span>
+                      <span className="mt-0.5 block text-[12px] text-ink-3">{formatRelative(n.created_at)}</span>
                     </span>
                   </button>
                 </Popover.Close>

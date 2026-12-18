@@ -58,7 +58,7 @@ function AssignCard({ p, supervisors }: { p: Project; supervisors: Operator[] })
         <CategoryBadge category={p.category} />
         <UrgencyPill urgency={p.urgency} hideStandard />
         <span className="min-w-0 flex-1 truncate text-[15px] font-bold">{p.title}</span>
-        <span className="text-xs text-ink-3">Paid {p.paid_at ? formatRelative(p.paid_at) : ""}</span>
+        <span className="text-[13px] text-ink-3">Paid {p.paid_at ? formatRelative(p.paid_at) : ""}</span>
         <Money amount={p.quote_amount} currency={p.quote_currency} className="text-[13px]" />
         <SlaClock since={p.paid_at} target={SLA.assignment.target} escalate={SLA.assignment.escalate} />
       </div>
@@ -84,12 +84,12 @@ function AssignCard({ p, supervisors }: { p: Project; supervisors: Operator[] })
                   <span className="flex items-center gap-2">
                     <span className={cn("h-2 w-2 rounded-full", s.on_duty ? "bg-success-dot" : "bg-neutral-dot")} role="img" aria-label={s.on_duty ? "On duty" : "Off duty"} />
                     <span className="truncate text-[13.5px] font-bold">{s.full_name}</span>
-                    <span className="ml-auto flex items-center gap-0.5 text-xs font-semibold"><Star className="h-3 w-3 fill-warning-dot text-warning-dot" aria-hidden="true" />{s.average_rating?.toFixed(1)}</span>
+                    <span className="ml-auto flex items-center gap-0.5 text-[13px] font-semibold"><Star className="h-3 w-3 fill-warning-dot text-warning-dot" aria-hidden="true" />{s.average_rating?.toFixed(1)}</span>
                   </span>
                   <span className="mt-1.5 flex flex-wrap gap-1">{s.categories.map((c) => <CategoryBadge key={c} category={c} short className={c === p.category ? "ring-1 ring-primary/40" : undefined} />)}</span>
                   <span className="mt-2"><LoadMeter value={s.active_project_count} /></span>
-                  {near ? <span className="mt-1 text-[11px] font-semibold text-warning-ink">Near capacity</span> : null}
-                  {!fits ? <span className="mt-1 text-[11px] text-ink-3">Outside their categories</span> : null}
+                  {near ? <span className="mt-1 text-[12.5px] font-semibold text-warning-ink">Near capacity</span> : null}
+                  {!fits ? <span className="mt-1 text-[12.5px] text-ink-3">Outside their categories</span> : null}
                 </button>
               </li>
             );

@@ -80,13 +80,13 @@ export default function PeoplePage() {
             rowKey={(o) => o.id}
             empty={{ title: "No staff" }}
             columns={[
-              { key: "n", header: "Name", cell: (o) => <div><div className="text-[13.5px] font-semibold">{o.full_name}</div><div className="text-xs text-ink-3">{o.email}</div></div>, sort: (o) => o.full_name },
-              { key: "s", header: "Segment", width: "150px", cell: (o) => <Pill tone={o.segment === "qqd" ? "success" : o.segment === "support" ? "warning" : "violet"} dot={false}>{SEGMENTS[o.segment].label}{o.is_lead ? " lead" : ""}</Pill> },
-              { key: "c", header: "Categories", cell: (o) => (o.categories.length ? <div className="flex flex-wrap gap-1">{o.categories.map((c) => <CategoryBadge key={c} category={c} short />)}</div> : <span className="text-xs text-ink-3">All</span>) },
-              { key: "l", header: "Load", width: "170px", cell: (o) => (o.segment === "supervisor" ? <LoadMeter value={o.active_project_count} /> : <span className="text-xs text-ink-3">N/A</span>) },
-              { key: "r", header: "Rating", width: "90px", cell: (o) => (o.average_rating ? <span className="flex items-center gap-1 font-semibold"><Star className="h-3.5 w-3.5 fill-warning-dot text-warning-dot" />{o.average_rating.toFixed(1)}</span> : <span className="text-ink-3">N/A</span>) },
+              { key: "n", header: "Name", cell: (o) => <div><div className="text-[13.5px] font-semibold">{o.full_name}</div><div className="text-[13px] text-ink-3">{o.email}</div></div>, sort: (o) => o.full_name },
+              { key: "s", header: "Segment", width: "150px", cell: (o) => <span className="text-[13.5px]">{SEGMENTS[o.segment].label}{o.is_lead ? " lead" : ""}</span> },
+              { key: "c", hideOnMobile: true, header: "Categories", cell: (o) => (o.categories.length ? <div className="flex flex-wrap gap-1">{o.categories.map((c) => <CategoryBadge key={c} category={c} short />)}</div> : <span className="text-[13px] text-ink-3">All</span>) },
+              { key: "l", hideOnMobile: true, header: "Load", width: "170px", cell: (o) => (o.segment === "supervisor" ? <LoadMeter value={o.active_project_count} /> : <span className="text-[13px] text-ink-3">N/A</span>) },
+              { key: "r", hideOnMobile: true, header: "Rating", width: "90px", cell: (o) => (o.average_rating ? <span className="flex items-center gap-1 font-semibold"><Star className="h-3.5 w-3.5 fill-warning-dot text-warning-dot" />{o.average_rating.toFixed(1)}</span> : <span className="text-ink-3">N/A</span>) },
               { key: "d", header: "Duty", width: "100px", cell: (o) => <Pill tone={o.on_duty ? "success" : "neutral"}>{o.on_duty ? "On duty" : "Off"}</Pill> },
-              { key: "j", header: "Joined", width: "120px", cell: (o) => <span className="text-xs text-ink-muted">{formatDate(o.joined_at)}</span> },
+              { key: "j", hideOnMobile: true, header: "Joined", width: "120px", cell: (o) => <span className="text-[13px] text-ink-muted">{formatDate(o.joined_at)}</span> },
               ...(me.segment === "qqd"
                 ? [
                     {
@@ -113,12 +113,12 @@ export default function PeoplePage() {
             href={(d) => `/doers/${d.id}`}
             empty={{ title: "No doers" }}
             columns={[
-              { key: "c", header: "Doer", cell: (d) => <div><Code className="text-ink">{d.doer_code}</Code><div className="text-[13px] font-semibold">{d.full_name}</div></div>, sort: (d) => d.doer_code },
-              { key: "f", header: "Disciplines", cell: (d) => <div className="flex flex-wrap gap-1">{d.fields.map((f) => <CategoryBadge key={f} category={f} short />)}</div> },
-              { key: "l", header: "Level", width: "80px", cell: (d) => <b>L{d.level}</b>, sort: (d) => d.level },
+              { key: "c", hideOnMobile: true, header: "Doer", cell: (d) => <div><Code className="text-ink">{d.doer_code}</Code><div className="text-[13px] font-semibold">{d.full_name}</div></div>, sort: (d) => d.doer_code },
+              { key: "f", hideOnMobile: true, header: "Disciplines", cell: (d) => <div className="flex flex-wrap gap-1">{d.fields.map((f) => <CategoryBadge key={f} category={f} short />)}</div> },
+              { key: "l", hideOnMobile: true, header: "Level", width: "80px", cell: (d) => <b>L{d.level}</b>, sort: (d) => d.level },
               { key: "v", header: "Verification", width: "130px", cell: (d) => <Pill tone={d.verification_status === "verified" ? "success" : d.verification_status === "rejected" ? "danger" : "warning"}>{d.verification_status}</Pill> },
               { key: "s", header: "Account", width: "110px", cell: (d) => <Pill tone={d.status === "active" ? "neutral" : "danger"}>{d.status}</Pill> },
-              { key: "a", header: "Last active", width: "120px", cell: (d) => <span className="text-xs text-ink-muted">{formatRelative(d.last_active_at)}</span> },
+              { key: "a", hideOnMobile: true, header: "Last active", width: "120px", cell: (d) => <span className="text-[13px] text-ink-muted">{formatRelative(d.last_active_at)}</span> },
             ]}
           />
         )}

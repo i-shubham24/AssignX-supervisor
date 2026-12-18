@@ -55,7 +55,7 @@ export default function RefundsPage() {
                 <Code>{r.project.code}</Code>
                 <span className="min-w-0 flex-1 truncate font-semibold">{r.project.title}</span>
                 <Money amount={r.amount} currency={r.currency} />
-                <span className="text-xs text-ink-3">{r.executed_by}, {r.executed_at ? formatRelative(r.executed_at) : ""}</span>
+                <span className="text-[13px] text-ink-3">{r.executed_by}, {r.executed_at ? formatRelative(r.executed_at) : ""}</span>
                 <Pill tone={r.status === "rejected" ? "neutral" : "success"}>
                   {r.status === "rejected" ? "Rejected" : "Refunded"}
                 </Pill>
@@ -138,7 +138,7 @@ function RefundCard({ r, preDoer }: { r: RefundRequest; preDoer: boolean }) {
               { k: "Client paid", v: <Money amount={r.project.quote_amount} currency={r.project.quote_currency} /> },
               ...(r.gateway_fee_inr ? [{ k: "Gateway fee deduction", v: formatInr(r.gateway_fee_inr) }] : []),
               ...(r.credits_restored_inr ? [{ k: "Credits restored", v: formatInr(r.credits_restored_inr) }] : []),
-              ...(r.credit_note_number ? [{ k: "Credit note", v: <span className="font-mono text-xs">{r.credit_note_number}</span> }] : []),
+              ...(r.credit_note_number ? [{ k: "Credit note", v: <span className="font-mono text-[13px]">{r.credit_note_number}</span> }] : []),
             ]}
           />
           <div className="mt-3">
@@ -149,12 +149,12 @@ function RefundCard({ r, preDoer }: { r: RefundRequest; preDoer: boolean }) {
         </div>
         <div className="flex flex-col justify-between rounded-xl border border-line-card bg-surface-2 p-4">
           <div>
-            <div className="text-xs text-ink-3">Refund amount</div>
+            <div className="text-[13px] text-ink-3">Refund amount</div>
             <div className="mt-1 text-[26px] font-bold tabular"><Money amount={r.amount} currency={r.currency} /></div>
-            <p className="mt-1 text-[11.5px] text-ink-3">In the client's currency.</p>
+            <p className="mt-1 text-[13px] text-ink-3">In the client's currency.</p>
           </div>
-          {!r.liability_decision && !preDoer ? <p className="mt-3 text-xs font-semibold text-warning-ink">The supervisor must decide doer fault first.</p> : null}
-          {!r.liability_decision && preDoer ? <p className="mt-3 text-xs text-ink-3">Pre-doer refund: no supervisor decision needed.</p> : null}
+          {!r.liability_decision && !preDoer ? <p className="mt-3 text-[13px] font-semibold text-warning-ink">The supervisor must decide doer fault first.</p> : null}
+          {!r.liability_decision && preDoer ? <p className="mt-3 text-[13px] text-ink-3">Pre-doer refund: no supervisor decision needed.</p> : null}
           <div className="mt-4 flex flex-col gap-2">
             <Button variant="primary" disabled={!r.liability_decision && !preDoer} onClick={() => setStepUpOpen(true)}>
               Issue refund

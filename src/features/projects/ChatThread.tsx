@@ -215,7 +215,7 @@ export function ChatThread({ project, channel, className }: { project: Project; 
 
   return (
     <div className={cn("flex min-h-0 flex-col", className)}>
-      <div className={cn("flex items-center gap-2 border-b px-4 py-2 text-xs", isClient ? "border-client/15 bg-client-light/50 text-client-ink" : "border-doer/15 bg-doer-light/50 text-doer-ink")}>
+      <div className={cn("flex items-center gap-2 border-b px-4 py-2 text-[13px]", isClient ? "border-client/15 bg-client-light/50 text-client-ink" : "border-doer/15 bg-doer-light/50 text-doer-ink")}>
         {isClient ? <EyeOff className="h-3.5 w-3.5" aria-hidden="true" /> : <Lock className="h-3.5 w-3.5" aria-hidden="true" />}
         {isClient ? (
           <span>
@@ -262,7 +262,7 @@ export function ChatThread({ project, channel, className }: { project: Project; 
                 <ul className="space-y-2.5">
                   {flatRows.slice(vRange.start, vRange.end).map((row) =>
                     row.type === "day" ? (
-                      <li key={row.id} className="my-3 flex items-center gap-3 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-3">
+                      <li key={row.id} className="my-3 flex items-center gap-3 text-[12px] font-medium text-ink-3">
                         <span className="h-px flex-1 bg-line-card" />
                         {row.label}
                         <span className="h-px flex-1 bg-line-card" />
@@ -284,7 +284,7 @@ export function ChatThread({ project, channel, className }: { project: Project; 
             ) : (
               grouped.map(([day, items]) => (
                 <div key={day}>
-                  <div className="my-3 flex items-center gap-3 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-3">
+                  <div className="my-3 flex items-center gap-3 text-[12px] font-medium text-ink-3">
                     <span className="h-px flex-1 bg-line-card" />
                     {day}
                     <span className="h-px flex-1 bg-line-card" />
@@ -309,7 +309,7 @@ export function ChatThread({ project, channel, className }: { project: Project; 
                 {offlineQueue.map((q) => (
                   <li key={q.id} className="flex justify-end">
                     <div className="max-w-[82%] rounded-2xl rounded-br-md border border-dashed border-warning-dot bg-warning-bg/70 px-3.5 py-2 text-[13px] text-ink">
-                      <div className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-warning-ink">
+                      <div className="mb-1 flex items-center gap-1.5 text-[12.5px] font-semibold text-warning-ink">
                         <WifiOff className="h-3 w-3" aria-hidden="true" />
                         <span>Queued offline · sends automatically in order</span>
                       </div>
@@ -324,9 +324,9 @@ export function ChatThread({ project, channel, className }: { project: Project; 
       </div>
 
       {readOnly ? (
-        <div className="border-t border-line-subtle bg-surface px-4 py-3 text-center text-xs font-medium text-ink-3">This project is {project.status}. Chat is closed.</div>
+        <div className="border-t border-line-subtle bg-surface px-4 py-3 text-center text-[13px] font-medium text-ink-3">This project is {project.status}. Chat is closed.</div>
       ) : blockedReason ? (
-        <div className="border-t border-line-subtle bg-surface px-4 py-3 text-center text-xs font-medium text-ink-3">{blockedReason}</div>
+        <div className="border-t border-line-subtle bg-surface px-4 py-3 text-center text-[13px] font-medium text-ink-3">{blockedReason}</div>
       ) : (
         <form
           className="border-t border-line-subtle bg-surface p-3"
@@ -353,7 +353,7 @@ export function ChatThread({ project, channel, className }: { project: Project; 
             {files.length ? (
               <div className="flex flex-wrap gap-1.5 px-3 pb-1">
                 {files.map((f) => (
-                  <span key={f.name} className="inline-flex items-center gap-1 rounded-md bg-subtle px-2 py-1 text-[11.5px] font-medium">
+                  <span key={f.name} className="inline-flex items-center gap-1 rounded-md bg-subtle px-2 py-1 text-[13px] font-medium">
                     <Paperclip className="h-3 w-3" aria-hidden="true" />
                     {cleanText(f.name, 200)}
                     <button type="button" className="ml-0.5 text-ink-3 hover:text-danger-ink" aria-label={`Remove ${f.name}`} onClick={() => setFiles((x) => x.filter((y) => y.name !== f.name))}>
@@ -382,7 +382,7 @@ export function ChatThread({ project, channel, className }: { project: Project; 
                 }}
               />
               <SideTag side={isClient ? "client" : "doer"} />
-              <span className={cn("ml-auto text-[11px] tabular", draft.length > MESSAGE_MAX * 0.9 ? "text-warning-ink" : "text-ink-3")}>
+              <span className={cn("ml-auto text-[12.5px] tabular", draft.length > MESSAGE_MAX * 0.9 ? "text-warning-ink" : "text-ink-3")}>
                 {draft.length}/{MESSAGE_MAX}
               </span>
               <Button type="submit" size="sm" variant={isClient ? "client" : "doer"} loading={send.isPending} disabled={!canSend}>
@@ -390,7 +390,7 @@ export function ChatThread({ project, channel, className }: { project: Project; 
               </Button>
             </div>
           </div>
-          <div className="mt-1.5 flex items-center justify-between px-1 text-[11px] text-ink-3">
+          <div className="mt-1.5 flex items-center justify-between px-1 text-[12.5px] text-ink-3">
             <span>Enter to send. Shift+Enter for a new line.</span>
             {!online ? (
               <span className="inline-flex items-center gap-1 font-semibold text-warning-ink">
@@ -424,7 +424,7 @@ function MessageRow({
 }) {
   if (m.sender_role === "system") {
     return (
-      <li className="flex items-center gap-3 py-1 text-[10.5px] font-bold uppercase tracking-[0.08em] text-ink-3">
+      <li className="flex items-center gap-3 py-1 text-[12px] font-medium text-ink-3">
         <span className="h-px flex-1 bg-line-subtle" />
         <span title={formatDateTime(m.created_at)}>{m.body}</span>
         <span className="h-px flex-1 bg-line-subtle" />
@@ -440,7 +440,7 @@ function MessageRow({
   return (
     <li className={cn("flex", mine ? "justify-end" : "justify-start")}>
       <div className={cn("max-w-[82%]", removed && "opacity-60")}>
-        <div className={cn("mb-1 flex items-center gap-1.5 text-[11.5px]", mine && "justify-end")}>
+        <div className={cn("mb-1 flex items-center gap-1.5 text-[13px]", mine && "justify-end")}>
           <span className="font-bold text-ink-2">{m.sender_label}</span>
           {clientView && m.channel === "client" ? <span className="text-ink-3">client sees {clientView}</span> : null}
           <span className="text-ink-3">· {formatTime(m.created_at)}</span>
@@ -471,7 +471,7 @@ function MessageRow({
                       subtitle: `Chat attachment (${m.sender_label})`,
                     })
                   }
-                  className={cn("inline-flex items-center gap-1 rounded-md px-2 py-1 text-[11.5px] font-medium hover:underline", mine ? "bg-white/10" : "bg-subtle")}
+                  className={cn("inline-flex items-center gap-1 rounded-md px-2 py-1 text-[13px] font-medium hover:underline", mine ? "bg-white/10" : "bg-subtle")}
                 >
                   <Paperclip className="h-3 w-3" aria-hidden="true" />
                   {a.filename}
@@ -489,7 +489,7 @@ function MessageRow({
               <SlaClock since={m.created_at} target={SLA.moderation.target} escalate={SLA.moderation.escalate} className="ml-auto" />
             </div>
             {m.screen_note ? <p className="mt-1 text-[12px] text-ink-muted">{m.screen_note}</p> : null}
-            <p className="mt-1 text-[11.5px] text-ink-3">The recipient sees nothing. {m.sender_role === "client" ? "The client sees it as under review." : "The doer sees it blocked."}</p>
+            <p className="mt-1 text-[13px] text-ink-3">The recipient sees nothing. {m.sender_role === "client" ? "The client sees it as under review." : "The doer sees it blocked."}</p>
             <div className="mt-2 flex gap-2">
               <Button size="xs" variant="success" onClick={() => onModerate("approve")} loading={busy}>
                 <Check /> Approve
@@ -501,7 +501,7 @@ function MessageRow({
           </div>
         ) : null}
         {m.state === "approved" || removed ? (
-          <p className={cn("mt-1 text-[11px] text-ink-3", mine && "text-right")}>
+          <p className={cn("mt-1 text-[12.5px] text-ink-3", mine && "text-right")}>
             {removed ? "Removed after review" : "Approved after review"} {m.moderated_at ? `at ${formatTime(m.moderated_at)}` : ""}
           </p>
         ) : null}

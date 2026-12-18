@@ -80,7 +80,7 @@ export default function ProjectWorkspace() {
           <>
             <Code>{p.code}</Code>
             <CategoryBadge category={p.category} raw={p.category_raw} />
-            {p.chat_only ? null : <UrgencyPill urgency={p.urgency} />}
+            {p.chat_only ? null : <UrgencyPill urgency={p.urgency} hideStandard />}
             <StatusPill status={p.status} />
             {p.flag_count ? <Pill tone="danger"><Flag className="h-3 w-3" /> {p.flag_count}/3 flags</Pill> : null}
           </>
@@ -241,13 +241,13 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
     const open = p.doers.filter((d) => d.status === "offered");
     return (
       <Panel tone="client" title="Find a doer" actions={<SlaClock since={p.supervisor_assigned_at} target={SLA.sourcing.target} escalate={SLA.sourcing.escalate} />}>
-        <ol className="mb-4 grid grid-cols-2 gap-2 text-[11.5px] sm:grid-cols-4">
+        <ol className="mb-4 grid grid-cols-2 gap-2 text-[13px] sm:grid-cols-4">
           {["Offer at level rate", "Offer a second doer", "Raise and retry", "Open pool or do it"].map((s, i) => {
             const done = i < Math.min(p.failed_offer_count, 2) || (i === 2 && p.failed_offer_count > 2);
             const current = i === Math.min(p.failed_offer_count, 3);
             return (
               <li key={s} className={cn("rounded-xl border px-2.5 py-2", current ? "border-primary/40 bg-primary-light" : done ? "border-line-card bg-surface-2 text-ink-3 line-through" : "border-line-card text-ink-3")}>
-                <span className="block text-[10px] font-bold uppercase tracking-wide">Step {i + 1}</span>
+                <span className="block text-[10px] font-medium">Step {i + 1}</span>
                 {s}
               </li>
             );
@@ -270,7 +270,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
           </div>
         ) : null}
         {canAct && !unlocked ? (
-          <p className="mt-2 text-xs text-ink-3">
+          <p className="mt-2 text-[13px] text-ink-3">
             Open pool and doing it yourself unlock after {OPEN_POOL_AFTER_FAILED_OFFERS} failed offers ({p.failed_offer_count} so far) or after the 2h sourcing SLA.
           </p>
         ) : null}
@@ -314,7 +314,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
           </div>
         ) : null}
         {snapshotDue ? (
-          <div className="mb-3 flex items-center gap-2 rounded-xl border border-warning-dot/30 bg-warning-bg px-3 py-2 text-xs font-semibold text-warning-ink">
+          <div className="mb-3 flex items-center gap-2 rounded-xl border border-warning-dot/30 bg-warning-bg px-3 py-2 text-[13px] font-semibold text-warning-ink">
             <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
             No snapshot for 48 hours. Post a fresh progress image for the client.
           </div>
@@ -327,7 +327,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
               <SideTag side="client" className="ml-auto" />
             </div>
             <ProgressBar value={p.progress_percent} className="mt-2 h-2" tone={stale ? "warning" : "primary"} />
-            <p className={cn("mt-1.5 text-xs", stale ? "font-semibold text-warning-ink" : "text-ink-3")}>
+            <p className={cn("mt-1.5 text-[13px]", stale ? "font-semibold text-warning-ink" : "text-ink-3")}>
               {p.progress_updated_at ? `Updated ${formatRelative(p.progress_updated_at)}${stale ? ". Due for an update." : ""}` : "Never updated"}
             </p>
           </div>
@@ -380,11 +380,11 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
             >
               <div className="space-y-3 text-[13px]">
                 <div className="rounded-xl border border-line-card bg-surface-2 p-3">
-                  <div className="text-xs font-bold uppercase tracking-wide text-ink-3">Document header seen by client</div>
+                  <div className="text-[13px] font-medium text-ink-3">Document header seen by client</div>
                   <div className="mt-1 font-bold text-ink">{p.title}</div>
-                  <div className="mt-0.5 text-xs text-ink-muted">Expert label: {CATEGORIES[p.category].expert} · Stage: {p.progress_label ?? "Drafting in progress"} ({p.progress_percent ?? 0}%)</div>
+                  <div className="mt-0.5 text-[13px] text-ink-muted">Expert label: {CATEGORIES[p.category].expert} · Stage: {p.progress_label ?? "Drafting in progress"} ({p.progress_percent ?? 0}%)</div>
                 </div>
-                <div className="rounded-xl border border-dashed border-line-card p-4 text-xs leading-relaxed text-ink-2">
+                <div className="rounded-xl border border-dashed border-line-card p-4 text-[13px] leading-relaxed text-ink-2">
                   <p className="font-semibold text-ink">Sanitized read-only projection</p>
                   <p className="mt-1">Scripts, hidden comments, author metadata, and direct workspace URLs are stripped server-side before streaming to the AssignX client viewer.</p>
                 </div>
@@ -441,7 +441,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
         {p.status === "completed" ? `Approved ${p.approved_at ? formatRelative(p.approved_at) : ""}. QQD handles payouts.` : `Cancelled: ${p.cancellation_reason?.replace(/_/g, " ") ?? "no reason recorded"}.`}
       </p>
       {p.status === "completed" && p.client_rating ? (
-        <div className="mt-3 rounded-xl border border-line-card bg-surface-2 p-3 text-xs">
+        <div className="mt-3 rounded-xl border border-line-card bg-surface-2 p-3 text-[13px]">
           <div className="flex items-center gap-1.5 font-bold text-ink">
             <Star className="h-3.5 w-3.5 fill-warning-dot text-warning-dot" aria-hidden="true" />
             Client review: {p.client_rating}/5
@@ -506,9 +506,9 @@ function TeamPanel({ p, canAct }: { p: Project; canAct: boolean }) {
                       ) : (
                         <Link to={`/doers/${d.doer_id}`} className="font-mono text-[13px] font-bold text-ink hover:underline">{d.doer_code}</Link>
                       )}
-                      <span className="text-xs text-ink-3">client sees {CATEGORIES[d.discipline].expert}</span>
+                      <span className="text-[13px] text-ink-3">client sees {CATEGORIES[d.discipline].expert}</span>
                     </div>
-                    <div className="mt-0.5 truncate text-xs text-ink-muted">{d.scope_note ?? CATEGORIES[d.discipline].label}</div>
+                    <div className="mt-0.5 truncate text-[13px] text-ink-muted">{d.scope_note ?? CATEGORIES[d.discipline].label}</div>
                   </div>
                   <div className="text-right">
                     {/* Support never sees doer pay (PRD 4.2). */}
@@ -517,7 +517,7 @@ function TeamPanel({ p, canAct }: { p: Project; canAct: boolean }) {
                   </div>
                 </div>
                 {isActiveDoer(d) ? (
-                  <div className="mt-2.5 flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-xs">
+                  <div className="mt-2.5 flex items-center gap-2 rounded-xl bg-surface-2 px-3 py-2 text-[13px]">
                     <Link2 className={cn("h-3.5 w-3.5", d.working_link ? "text-success-ink" : "text-warning-ink")} aria-hidden="true" />
                     {d.working_link ? (
                       safeWorkspaceHref(d.working_link) ? (
@@ -540,7 +540,7 @@ function TeamPanel({ p, canAct }: { p: Project; canAct: boolean }) {
                   </div>
                 ) : null}
                 {isActiveDoer(d) && d.workspace_identity && me.segment !== "support" ? (
-                  <p className="mt-1.5 px-1 text-[11.5px] text-ink-3">
+                  <p className="mt-1.5 px-1 text-[13px] text-ink-3">
                     Workspace login: <span className="font-mono text-ink-2">{d.workspace_identity}</span>
                   </p>
                 ) : null}
@@ -616,7 +616,7 @@ function TeamPanel({ p, canAct }: { p: Project; canAct: boolean }) {
                         type="button"
                         onClick={() => row.set(n)}
                         className={cn(
-                          "h-8 w-8 rounded-lg border text-xs font-bold transition-colors",
+                          "h-8 w-8 rounded-lg border text-[13px] font-bold transition-colors",
                           row.val === n ? "border-primary bg-primary text-white" : "border-line-card bg-surface-2 text-ink-2 hover:border-line",
                         )}
                       >
@@ -682,7 +682,7 @@ function BriefPanel({ p, canEdit }: { p: Project; canEdit: boolean }) {
     <Panel
       title="Client brief"
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <SideTag side="internal">{p.doer_brief ? "Redacted copy ready" : "Redact before sharing with doers"}</SideTag>
           {canEdit ? (
             <Button
@@ -702,7 +702,7 @@ function BriefPanel({ p, canEdit }: { p: Project; canEdit: boolean }) {
     >
       <p className="prose-plain text-[13.5px] leading-relaxed text-ink-2">{p.description}</p>
       {p.doer_brief ? (
-        <div className="mt-3 rounded-xl border border-doer/25 bg-doer-light/50 p-3 text-xs">
+        <div className="mt-3 rounded-xl border border-doer/25 bg-doer-light/50 p-3 text-[13px]">
           <div className="font-bold text-doer-ink">Doer-safe redacted brief (sent to Dolancer)</div>
           <p className="prose-plain mt-1 text-ink-2">{p.doer_brief}</p>
         </div>
@@ -743,7 +743,7 @@ function BriefPanel({ p, canEdit }: { p: Project; canEdit: boolean }) {
                   subtitle: `Client brief attachment${a.doer_visible === false ? " (hidden from doers)" : ""}`,
                 })
               }
-              className="inline-flex items-center gap-1.5 rounded-lg border border-line-card bg-surface-2 px-2.5 py-1.5 text-xs font-medium hover:border-line"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-line-card bg-surface-2 px-2.5 py-1.5 text-[13px] font-medium hover:border-line"
             >
               <Paperclip className="h-3.5 w-3.5 text-ink-3" aria-hidden="true" />
               {a.filename}
@@ -776,14 +776,14 @@ function BriefPanel({ p, canEdit }: { p: Project; canEdit: boolean }) {
                 {({ id }) => <Textarea id={id} rows={6} value={draftBrief} onChange={(e) => setDraftBrief(e.target.value)} />}
               </Field>
               {piiWarnings.length ? (
-                <div className="flex items-start gap-2 rounded-xl border border-warning-dot/40 bg-warning-bg p-3 text-xs font-medium text-warning-ink">
+                <div className="flex items-start gap-2 rounded-xl border border-warning-dot/40 bg-warning-bg p-3 text-[13px] font-medium text-warning-ink">
                   <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>Possible PII or client identifiers detected ({piiWarnings.join(", ")}). Remove these before sending offers.</span>
                 </div>
               ) : null}
               {briefFiles.length ? (
                 <div className="space-y-2">
-                  <div className="text-xs font-bold uppercase tracking-wide text-ink-3">Brief attachments</div>
+                  <div className="text-[13px] font-medium text-ink-3">Brief attachments</div>
                   {briefFiles.map((f) => (
                     <Checkbox
                       key={f.id}
@@ -845,25 +845,25 @@ function MoneyPanel({ p }: { p: Project }) {
           { k: "Delivery time", v: p.delivery_duration_hours ? hoursToLabel(p.delivery_duration_hours) : "Not set" },
           { k: "Doer share (33%)", v: <Money amount={split?.doer ?? null} /> },
           { k: "Supervisor share (33%)", v: <Money amount={split?.supervisor ?? null} /> },
-          { k: "Doer payouts", v: <span><Money amount={payouts} />{offered ? <span className="block text-[11px] text-ink-3">+ {formatInr(offered)} in open offers</span> : null}</span> },
+          { k: "Doer payouts", v: <span><Money amount={payouts} />{offered ? <span className="block text-[12.5px] text-ink-3">+ {formatInr(offered)} in open offers</span> : null}</span> },
           { k: "AssignX share", v: margin !== null ? <span className={cn("font-bold tabular", margin < 0 ? "text-danger-ink" : "text-success-ink")}>{formatInr(margin)}</span> : "Not set" },
           { k: "Quoted by", v: qqd?.full_name ?? "Not yet" },
           { k: "Supervisor", v: <span className="flex flex-wrap items-center gap-1">{sup?.full_name ?? "Unassigned"}{me.segment === "qqd" && p.supervisor_id && (p.status === "in_progress" || p.status === "in_review" || p.status === "delivered") ? <ChangeSupervisorButton p={p} /> : null}</span> },
           { k: "Revisions used", v: `${p.revision_count} of ${FREE_REVISIONS} free` },
-          ...(p.invoice_number ? [{ k: "Invoice", v: <span className="font-mono text-xs">{p.invoice_number}</span> }] : []),
-          ...(p.razorpay_payment_id ? [{ k: "Payment ref", v: <span className="font-mono text-xs">{p.razorpay_payment_id}</span> }] : []),
+          ...(p.invoice_number ? [{ k: "Invoice", v: <span className="font-mono text-[13px]">{p.invoice_number}</span> }] : []),
+          ...(p.razorpay_payment_id ? [{ k: "Payment ref", v: <span className="font-mono text-[13px]">{p.razorpay_payment_id}</span> }] : []),
         ]}
       />
       {p.quote_note ? (
         <div className="mt-4 rounded-xl border border-client/20 bg-client-light/50 p-3 text-[13px]">
           <div className="mb-1 flex items-center gap-2">
-            <span className="text-xs font-bold text-client-ink">Quote note</span>
+            <span className="text-[13px] font-bold text-client-ink">Quote note</span>
             <SideTag side="client" className="ml-auto" />
           </div>
           {p.quote_note}
         </div>
       ) : null}
-      {p.quote_amount !== null && p.quote_currency !== "INR" ? <p className="mt-3 text-xs text-ink-3">Client pays {formatMoney(p.quote_amount, p.quote_currency)}. Doer payouts are in INR.</p> : null}
+      {p.quote_amount !== null && p.quote_currency !== "INR" ? <p className="mt-3 text-[13px] text-ink-3">Client pays {formatMoney(p.quote_amount, p.quote_currency)}. Doer payouts are in INR.</p> : null}
     </Panel>
   );
 }
@@ -881,7 +881,7 @@ function FlagsPanel({ p, canAct }: { p: Project; canAct: boolean }) {
                 {f.resolved_at ? <Pill tone="success">Resolved</Pill> : <SlaClock since={f.raised_at} target={SLA.firstFlagResponse} escalate={SLA.firstFlagResponse * 1.5} />}
               </div>
               <p className="mt-0.5 text-[13px] text-ink-muted">{f.detail}</p>
-              <p className="mt-0.5 text-xs text-ink-3">
+              <p className="mt-0.5 text-[13px] text-ink-3">
                 Raised {formatRelative(f.raised_at)}.{" "}
                 {i === 0 ? "Respond within 2 hours." : i === 1 ? "Post a written plan for the client. Your lead is told." : "If quality is the cause, replace the doer. The client isn't told."}
               </p>
@@ -891,7 +891,7 @@ function FlagsPanel({ p, canAct }: { p: Project; canAct: boolean }) {
         ))}
       </ul>
       {openFlags(p).length ? (
-        <div className="border-t border-line-subtle px-4 py-2.5 text-xs text-ink-3">Your reply goes to the client chat.</div>
+        <div className="border-t border-line-subtle px-4 py-2.5 text-[13px] text-ink-3">Your reply goes to the client chat.</div>
       ) : null}
     </Panel>
   );
@@ -931,7 +931,7 @@ function LiabilityPanel({ p, canAct }: { p: Project; canAct: boolean }) {
         <p className="text-[13px] text-ink-2">
           <b>{FAULT_OPTIONS.find((o) => o.value === decided.liability_decision)?.label}.</b> {decided.liability_reason}
         </p>
-        <p className="mt-1 text-xs text-ink-3">Waiting for QQD to refund the client.</p>
+        <p className="mt-1 text-[13px] text-ink-3">Waiting for QQD to refund the client.</p>
       </Panel>
     );
   }
@@ -952,7 +952,7 @@ function LiabilityPanel({ p, canAct }: { p: Project; canAct: boolean }) {
             <input type="radio" name={`fault-${p.id}`} className="mt-1 accent-[var(--color-primary)]" checked={decision === o.value} onChange={() => setDecision(o.value)} />
             <span>
               <span className="block text-[13px] font-semibold">{o.label}</span>
-              <span className="block text-xs text-ink-3">{o.hint}</span>
+              <span className="block text-[13px] text-ink-3">{o.hint}</span>
             </span>
           </label>
         ))}

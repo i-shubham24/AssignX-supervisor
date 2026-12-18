@@ -5,7 +5,7 @@ import { useAction, useOperators, useProjects, useTicket } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { ErrorState, KeyValue, Money, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
-import { Code, Pill, SideTag, StatusPill } from "@/components/portal/pills";
+import { Code, Pill, PriorityText, SideTag, StatusPill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
@@ -64,7 +64,7 @@ function Detail({ t }: { t: Ticket }) {
         eyebrow={
           <>
             <Code>{t.reference}</Code>
-            <Pill tone={TICKET_PRIORITY[t.priority].tone}>{TICKET_PRIORITY[t.priority].label}</Pill>
+            <PriorityText priority={t.priority} />
             <Pill tone={TICKET_STATUS[t.status].tone}>{TICKET_STATUS[t.status].label}</Pill>
             {open && !t.first_response_at ? <SlaClock since={t.created_at} target={TICKET_PRIORITY[t.priority].firstResponse} escalate={TICKET_PRIORITY[t.priority].firstResponse * 1.5} /> : null}
           </>
@@ -134,10 +134,10 @@ function Detail({ t }: { t: Ticket }) {
               {t.entries.map((e) => (
                 <li key={e.id} className={cn("flex", e.kind === "reply" ? "justify-end" : "justify-start", e.kind === "event" && "justify-center")}>
                   {e.kind === "event" ? (
-                    <span className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-3">{e.author_label}: {e.body} · {formatRelative(e.created_at)}</span>
+                    <span className="text-[12.5px] font-medium text-ink-3">{e.author_label}: {e.body} · {formatRelative(e.created_at)}</span>
                   ) : (
                     <div className="max-w-[80%]">
-                      <div className={cn("mb-1 flex items-center gap-1.5 text-[11.5px]", e.kind === "reply" && "justify-end")}>
+                      <div className={cn("mb-1 flex items-center gap-1.5 text-[13px]", e.kind === "reply" && "justify-end")}>
                         <b className="text-ink-2">{e.author_label}</b>
                         {e.kind === "internal_note" ? <span className="inline-flex items-center gap-1 text-warning-ink"><Lock className="h-3 w-3" /> Internal note</span> : null}
                         <span className="text-ink-3">{formatDateTime(e.created_at)}</span>
