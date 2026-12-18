@@ -327,9 +327,16 @@ export const postSnapshot = (projectId: string, fileOrName: File | string, note:
   live()
     ? sendTicket(c.snapshotRequest(projectId, typeof fileOrName === "string" ? null : fileOrName, note))
     : demoCall((db) => db.postSnapshot(projectId, typeof fileOrName === "string" ? fileOrName : fileOrName.name, note, actor), 500);
-export const sendMessage = (projectId: string, channel: Channel, bodyText: string, actor: string, attachments: Array<string | File> = []) =>
+export const sendMessage = (
+  projectId: string,
+  channel: Channel,
+  bodyText: string,
+  actor: string,
+  attachments: Array<string | File> = [],
+  clientMessageId?: string,
+) =>
   live()
-    ? restAdapter.sendRestMessage(projectId, channel, bodyText, attachments)
+    ? restAdapter.sendRestMessage(projectId, channel, bodyText, attachments, clientMessageId)
     : demoCall((db) => db.sendMessage(projectId, channel, bodyText, actor, attachments.map((a) => (typeof a === "string" ? a : a.name))), 160);
 export const moderateMessage = (messageId: string, decision: "approve" | "remove", actor: string) =>
   live() ? restAdapter.moderateRestMessage(messageId, decision) : demoCall((db) => db.moderate(messageId, decision, actor));

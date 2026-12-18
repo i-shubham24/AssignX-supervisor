@@ -5,6 +5,9 @@
  */
 import { QueryClient } from "@tanstack/react-query";
 import { applyChatEvent, joinWithRetry, keysForEvent, type JoinSocket } from "../src/lib/realtime";
+import { createSendIds } from "../src/lib/send-ids";
+import { chatPostBlockReason, serverBlockCopy } from "../src/lib/config";
+import { sendRestMessage, fetchRestChatProject } from "../src/api/rest-adapter";
 
 type Seen = { method: string; path: string; body: unknown };
 const seen: Seen[] = [];
@@ -99,8 +102,43 @@ async function main() {
   if (failed > 0) process.exit(1);
 }
 
+async function sends() {
+  console.log("\nSP-CH-02 idempotent sends and posting rules");
+  let n = 0;
+  const ids = createSendIds(() => `msg_${++n}`);
+  const first = ids.idFor("hello");
+  assert(ids.idFor("hello") === first, "a retry of the same text after a timeout reuses the clientMessageId");
+  assert(ids.idFor("hello again") !== first, "a different message gets a new id");
+  ids.clear();
+  assert(ids.idFor("hello again") === "msg_3", "after a confirmed send the next message gets a new id");
+
+  const sent = { id: "m1", projectId: "p1", channel: "client", kind: "message", body: "hi", status: "sent", createdAt: "2026-12-19T10:00:00.000Z", sender: { role: "coordinator", label: "Coordinator", isOwn: true }, attachments: [] };
+  routes = [{ match: (s) => s.method === "POST", json: sent }];
+  seen.length = 0;
+  await sendRestMessage("p1", "client", "hi", ["att-1"], "msg_queued_1");
+  await sendRestMessage("p1", "client", "hi", ["att-1"], "msg_queued_1");
+  const posts = seen.filter((s) => s.method === "POST");
+  assert(posts.length === 2 && posts.every((p) => eq(p.body, { body: "hi", clientMessageId: "msg_queued_1", attachmentIds: ["att-1"] })), "a flush resends with the queued id and keeps uploaded attachment ids");
+  assert(posts[0]!.path.endsWith("/api/projects/p1/messages"), "client channel posts to /messages");
+
+  const meta = {
+    projectId: "p1", projectCode: "P-1", title: "t", status: "IN_PROGRESS", readOnly: false, canModerate: true,
+    channels: { client: { canRead: true, canSend: false, blockedReason: "coordinator_handed_over" }, internal: { canRead: true, canSend: false, blockedReason: "read_only_role" } },
+    participants: [],
+  };
+  routes = [{ match: (s) => s.method === "GET", json: meta }];
+  const project = await fetchRestChatProject("p1");
+  const qqd = { id: "q1", segment: "qqd" as const };
+  assert(chatPostBlockReason(project, "client", qqd, []) === "The supervisor is the coordinator now. Message them instead.", "the server reason maps to the existing copy (handed over)");
+  assert(chatPostBlockReason(project, "internal", qqd, []) === "QQD can read this chat but not post.", "read_only_role keeps the role's copy");
+  const sup = { id: "s1", segment: "supervisor" as const };
+  assert(chatPostBlockReason({ ...project, chat_can_send: { client: true, internal: true } }, "client", sup, []) === null, "live: the assigned supervisor may post when the server allows it");
+  assert(chatPostBlockReason({ ...project, chat_can_send: { client: true, internal: true } }, "client", qqd, []) !== null, "a server yes never loosens the QQD rule after payment");
+  assert(serverBlockCopy("read_only", "client", "supervisor") === "This thread is read-only now.", "read_only copy");
+}
+
 /** Later tickets append their suites here. */
-const extraSuites: Array<() => Promise<void>> = [];
+const extraSuites: Array<() => Promise<void>> = [sends];
 
 main().catch((err) => {
   console.error("Unhandled error during QA Chat:", err);

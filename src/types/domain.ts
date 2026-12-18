@@ -267,7 +267,18 @@ export interface Project {
   chat_only?: boolean;
   /** What the backend says this person may post, per channel (from the same chat endpoint). */
   chat_can_send?: { client: boolean; internal: boolean };
+  /** Why posting is off, per channel, as the backend says (null when it is allowed). */
+  chat_blocked_reason?: { client: ServerBlockReason | null; internal: ServerBlockReason | null };
 }
+
+/** The backend's reasons a person may not post in a channel (chat.types.ts BlockedReason). */
+export type ServerBlockReason =
+  | "read_only"
+  | "read_only_role"
+  | "not_coordinator_yet"
+  | "coordinator_handed_over"
+  | "not_started"
+  | "no_open_ticket";
 
 export interface ChangeRequest {
   id: string;

@@ -5,6 +5,7 @@ import type { Channel, Message, Project } from "@/types/domain";
 import { EMPTY, useAction, useMessagePages, useTickets } from "@/api/hooks";
 import { flattenMessagePages } from "@/api/message-pages";
 import * as api from "@/api/portal";
+import { createSendIds } from "@/lib/send-ids";
 import { useMe } from "@/providers/session";
 import { CATEGORIES, chatPostBlockReason, CLIENT_LABEL, HELD_REASON_LABEL, MESSAGE_MAX, SLA } from "@/lib/config";
 import { formatDateTime, formatTime } from "@/lib/datetime";
@@ -26,6 +27,8 @@ const VIRTUAL_OVERSCAN = 18;
 
 interface QueuedMessage {
   id: string;
+  /** Kept from the first attempt, so a resend can never duplicate the message. */
+  clientMessageId: string;
   body: string;
   files: File[];
   queuedAt: string;
@@ -63,34 +66,41 @@ export function ChatThread({ project, channel, className }: { project: Project; 
   const [vRange, setVRange] = useState({ start: 0, end: 80 });
 
   const readOnly = project.status === "completed" || project.status === "cancelled";
-  // PRD 13.1 & 4.3 posting rules; external server flags may only tighten, never loosen.
+  // PRD 13.1 & 4.3 posting rules: the server decides in live mode; local rules cover demo data.
   const blockedReason = chatPostBlockReason(project, channel, me, tickets.data ?? EMPTY);
 
-  const enqueueOffline = useCallback((body: string, pendingFiles: File[]) => {
+  // One id per message the operator wrote: a retry of the same text after a failure or a
+  // timeout reuses it, so the backend returns the original instead of a second copy.
+  const [sendIds] = useState(() => createSendIds());
+
+  const enqueueOffline = useCallback((body: string, pendingFiles: File[], clientMessageId: string) => {
+    sendIds.clear();
     setOfflineQueue((q) => [
       ...q,
-      { id: `off-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, body, files: pendingFiles, queuedAt: new Date().toISOString() },
+      { id: `off-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, clientMessageId, body, files: pendingFiles, queuedAt: new Date().toISOString() },
     ]);
     setDraft("");
     setFiles([]);
     toast.info("Offline. Message queued and will send in order on reconnect.");
-  }, []);
+  }, [sendIds]);
 
   const send = useAction(
     async (body: string) => {
       const wait = sendLimiter.take();
       if (wait) throw new Error(`PORTAL: You are sending too fast. Wait ${Math.ceil(wait / 1000)} seconds.`);
       for (const f of files) rememberSessionFile(cleanText(f.name, 200), f);
+      const clientMessageId = sendIds.idFor(body);
       if (typeof navigator !== "undefined" && !navigator.onLine) {
-        enqueueOffline(body, files);
+        enqueueOffline(body, files, clientMessageId);
         return { queuedOffline: true as const };
       }
       try {
-        await api.sendMessage(project.id, channel, body, me.id, files);
+        await api.sendMessage(project.id, channel, body, me.id, files, clientMessageId);
+        sendIds.clear();
         return { queuedOffline: false as const };
       } catch (err) {
         if (typeof navigator !== "undefined" && !navigator.onLine) {
-          enqueueOffline(body, files);
+          enqueueOffline(body, files, clientMessageId);
           return { queuedOffline: true as const };
         }
         throw err;
@@ -117,7 +127,7 @@ export function ChatThread({ project, channel, className }: { project: Project; 
     try {
       const copy = [...offlineQueue];
       for (const item of copy) {
-        await api.sendMessage(project.id, channel, item.body, me.id, item.files);
+        await api.sendMessage(project.id, channel, item.body, me.id, item.files, item.clientMessageId);
         setOfflineQueue((prev) => prev.filter((x) => x.id !== item.id));
       }
       void refetch();

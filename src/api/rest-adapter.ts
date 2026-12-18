@@ -36,6 +36,7 @@ import type {
   ProjectDoer,
   ProjectStatus,
   SenderRole,
+  ServerBlockReason,
 } from "@/types/domain";
 
 interface NestAttachment {
@@ -103,7 +104,10 @@ interface NestChatMeta {
   status: string;
   readOnly: boolean;
   canModerate: boolean;
-  channels: { client: { canRead: boolean; canSend: boolean }; internal: { canRead: boolean; canSend: boolean } };
+  channels: {
+    client: { canRead: boolean; canSend: boolean; blockedReason?: ServerBlockReason | null };
+    internal: { canRead: boolean; canSend: boolean; blockedReason?: ServerBlockReason | null };
+  };
   participants: Array<{ role: string; label: string | null; isYou?: boolean; doerCode?: string | null; userId?: string; name?: string | null }>;
 }
 
@@ -342,6 +346,10 @@ export async function fetchRestChatProject(projectId: string): Promise<Project> 
       client: !meta.readOnly && meta.channels.client.canSend,
       internal: !meta.readOnly && meta.channels.internal.canSend,
     },
+    chat_blocked_reason: {
+      client: meta.channels.client.blockedReason ?? null,
+      internal: meta.channels.internal.blockedReason ?? null,
+    },
   };
 }
 
@@ -371,14 +379,21 @@ async function uploadRestChatAttachment(projectId: string, file: File): Promise<
   return created.id;
 }
 
+/**
+ * Sends one message. Pass the same `clientMessageId` on every retry of the same message:
+ * the backend then returns the original instead of a duplicate. Strings in `attachments`
+ * are ids already uploaded; files are uploaded first.
+ */
 export async function sendRestMessage(
   projectId: string,
   channel: Channel,
   bodyText: string,
   attachments: Array<string | File> = [],
+  clientMessageId: string = newIdempotencyKey("msg"),
 ): Promise<Message> {
   const files = attachments.filter((a): a is File => typeof a !== "string");
-  const attachmentIds = await Promise.all(files.map((file) => uploadRestChatAttachment(projectId, file)));
+  const uploaded = await Promise.all(files.map((file) => uploadRestChatAttachment(projectId, file)));
+  const attachmentIds = [...attachments.filter((a): a is string => typeof a === "string"), ...uploaded];
 
   const path =
     channel === "internal"
@@ -388,7 +403,7 @@ export async function sendRestMessage(
   const created = await call<NestMessage>(POST(path), noopDemo, {
     body: {
       body: bodyText,
-      clientMessageId: newIdempotencyKey("msg"),
+      clientMessageId,
       ...(attachmentIds.length ? { attachmentIds } : {}),
     },
   });
