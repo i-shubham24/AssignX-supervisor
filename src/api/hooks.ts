@@ -2,7 +2,7 @@ import { infiniteQueryOptions, useInfiniteQuery, useMutation, useQuery, useQuery
 import { toast } from "sonner";
 import * as api from "./portal";
 import { CHAT_PAGE_SIZE, nextOlderCursor } from "./message-pages";
-import type { Channel, Segment } from "@/types/domain";
+import type { Channel, Inbox, Segment } from "@/types/domain";
 import { isNotConnected, toUserError } from "@/lib/user-error";
 import { useSession } from "@/providers/session";
 import { env } from "@/lib/env";
@@ -17,6 +17,7 @@ export const keys = {
   held: ["portal", "held"] as const,
   /** Under "held" so anything that refreshes the queue refreshes the counts. */
   heldStats: ["portal", "held", "stats"] as const,
+  inbox: ["portal", "inbox"] as const,
   doers: ["portal", "doers"] as const,
   doer: (id: string) => ["portal", "doer", id] as const,
   doerProjects: (id: string, actor: string) => ["portal", "doer-projects", id, actor] as const,
@@ -67,6 +68,14 @@ export const messagePagesOptions = (id: string, channel: Channel) =>
   });
 export const useMessagePages = (id: string, channel: Channel) => useInfiniteQuery({ ...messagePagesOptions(id, channel), ...FAST_LIVE });
 export const useHeld = () => useQuery({ queryKey: keys.held, queryFn: api.fetchHeld, ...FAST_LIVE });
+export const useInbox = () => {
+  const actor = useActor();
+  return useQuery({ queryKey: keys.inbox, queryFn: () => api.fetchInbox(actor), ...LIVE });
+};
+/** Unread messages in one project, or one of its threads. */
+export function unreadIn(inbox: Inbox | undefined, projectId: string, channel?: Channel): number {
+  return (inbox?.items ?? []).filter((i) => i.projectId === projectId && (!channel || i.channel === channel)).reduce((n, i) => n + i.unreadCount, 0);
+}
 export const useHeldStats = () => useQuery({ queryKey: keys.heldStats, queryFn: api.fetchHeldStats, ...FAST_LIVE });
 export const useDoers = () => useQuery({ queryKey: keys.doers, queryFn: api.fetchDoers });
 export const useProjectHistory = (id: string) => {

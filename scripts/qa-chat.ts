@@ -9,6 +9,9 @@ import { createSendIds } from "../src/lib/send-ids";
 import { chatPostBlockReason, serverBlockCopy } from "../src/lib/config";
 import { sendRestMessage, fetchRestChatProject, mapBulkResult, moderateRestMessagesBulk, fetchRestHeldStats, mapRestHeldItem } from "../src/api/rest-adapter";
 import { heldStatsFrom } from "../src/api/portal";
+import { mapInbox, fetchRestInbox, markRestThreadRead } from "../src/api/rest-adapter";
+import { unreadIn } from "../src/api/hooks";
+import { readTarget } from "../src/lib/read-target";
 import { moderationBadge } from "../src/features/shell/useBadges";
 
 type Seen = { method: string; path: string; body: unknown };
@@ -177,8 +180,38 @@ async function moderation() {
   assert(row?.waiting_minutes === 17, "a held row keeps the server's waiting minutes for the overdue mark");
 }
 
+async function inbox() {
+  console.log("\nSP-CH-04 staff inbox and unread");
+  const raw = {
+    items: [
+      { projectId: "p1", projectCode: "P-1", title: "Bakery logo", channel: "client", last: { preview: "hi", createdAt: "2026-12-19T10:00:00.000Z" }, unreadCount: 2 },
+      { projectId: "p1", projectCode: "P-1", title: "Bakery logo", channel: "internal", last: null, unreadCount: 1 },
+      { projectId: "p2", projectCode: "P-2", title: "Essay", channel: "client", last: null, unreadCount: 0 },
+    ],
+    totalUnread: 3,
+  };
+  const mapped = mapInbox(raw as never);
+  assert(mapped.totalUnread === 3 && mapped.items.length === 3, "inbox maps every thread and the total");
+  assert(unreadIn(mapped, "p1") === 3 && unreadIn(mapped, "p1", "client") === 2 && unreadIn(mapped, "p1", "internal") === 1, "the row shows the project total; each tab its own thread");
+  assert(unreadIn(mapped, "p2") === 0 && unreadIn(undefined, "p1") === 0, "nothing unread, no badge");
+
+  seen.length = 0;
+  routes = [{ match: (x) => x.method === "GET", json: raw }];
+  await fetchRestInbox();
+  assert(seen[0]!.path.endsWith("/api/chat/inbox"), "the inbox comes from GET /chat/inbox");
+
+  routes = [{ match: (x) => x.method === "POST", status: 204, json: null }];
+  await markRestThreadRead("p1", "internal", "m9");
+  const post = seen.at(-1)!;
+  assert(post.path.endsWith("/api/projects/p1/chat/read") && eq(post.body, { channel: "internal", lastReadMessageId: "m9" }), "mark-read posts the channel and the newest message id");
+
+  const msg = (id: string, over: Record<string, unknown>) => ({ id, sender_id: "x", state: "delivered", ...over }) as never;
+  assert(readTarget([msg("a", {}), msg("b", { is_own: true }), msg("c", { state: "held" })], "me")?.id === "a", "reads up to the newest delivered message from someone else");
+  assert(readTarget([msg("a", { sender_id: "me" })], "me") === null, "own messages never need reading (demo, by sender id)");
+}
+
 /** Later tickets append their suites here. */
-const extraSuites: Array<() => Promise<void>> = [sends, moderation];
+const extraSuites: Array<() => Promise<void>> = [sends, moderation, inbox];
 
 main().catch((err) => {
   console.error("Unhandled error during QA Chat:", err);

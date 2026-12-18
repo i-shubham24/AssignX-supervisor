@@ -22,7 +22,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useAction, useHeld, useMessagePages, useOperators, useProject, useRefunds } from "@/api/hooks";
+import { unreadIn, useAction, useHeld, useInbox, useMessagePages, useOperators, useProject, useRefunds } from "@/api/hooks";
 import { flattenMessagePages } from "@/api/message-pages";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
@@ -172,6 +172,7 @@ function ThreadTab({ active, onClick, side, project }: { active: boolean; onClic
   const pages = useMessagePages(project.id, side);
   const count = flattenMessagePages(pages.data).filter((m) => m.sender_role !== "system").length;
   const held = useHeld().data?.filter((h) => h.project.id === project.id && h.message.channel === side).length ?? 0;
+  const unread = unreadIn(useInbox().data, project.id, side);
   const isClient = side === "client";
   return (
     <button
@@ -186,6 +187,7 @@ function ThreadTab({ active, onClick, side, project }: { active: boolean; onClic
       {isClient ? <MessageSquare className="h-4 w-4" /> : <Lock className="h-4 w-4" />}
       {isClient ? "Client chat" : "Doer chat"}
       <span className="tabular rounded-full bg-surface px-1.5 text-[11px] text-ink-3 ring-1 ring-line-card">{count}{pages.hasNextPage ? "+" : ""}</span>
+      {unread && !active ? <span className="tabular rounded-full bg-primary px-1.5 text-[11px] text-white">{unread} new</span> : null}
       {held ? <span className="tabular rounded-full bg-warning-dot px-1.5 text-[11px] text-white">{held} on hold</span> : null}
     </button>
   );

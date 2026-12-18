@@ -30,6 +30,7 @@ import type {
   HeldItem,
   HeldReason,
   HeldStats,
+  Inbox,
   Message,
   MessagePage,
   MessageState,
@@ -187,6 +188,7 @@ function mapNestMessage(m: NestMessage): Message {
     sender_role: m.sender.role,
     sender_label: senderLabel,
     sender_id: m.sender.userId ?? null,
+    ...(typeof m.sender.isOwn === "boolean" ? { is_own: m.sender.isOwn } : {}),
     discipline: m.sender.role === "expert" ? categoryFromExpertLabel(m.sender.label) : null,
     body: m.body,
     state: mapMessageState(m.status),
@@ -563,4 +565,41 @@ export async function markRestNotificationRead(id: string | "all"): Promise<void
       ? "/api/notifications/read-all"
       : `/api/notifications/${encodeURIComponent(id)}/read`;
   await call<unknown>(PATCH(path), noopDemo);
+}
+
+interface NestInboxResponse {
+  items?: Array<{
+    projectId: string;
+    projectCode: string;
+    title: string | null;
+    channel: Channel;
+    last: { preview: string; createdAt: string } | null;
+    unreadCount: number;
+  }>;
+  totalUnread?: number;
+}
+
+/** Maps `GET /chat/inbox`. */
+export function mapInbox(res: NestInboxResponse): Inbox {
+  const items = (res.items ?? []).map((i) => ({
+    projectId: i.projectId,
+    projectCode: i.projectCode,
+    title: i.title,
+    channel: i.channel,
+    unreadCount: i.unreadCount ?? 0,
+    lastPreview: i.last?.preview ?? null,
+    lastAt: i.last?.createdAt ?? null,
+  }));
+  return { items, totalUnread: res.totalUnread ?? items.reduce((n, i) => n + i.unreadCount, 0) };
+}
+
+export async function fetchRestInbox(): Promise<Inbox> {
+  return mapInbox(await call<NestInboxResponse>(GET("/api/chat/inbox"), noopDemo));
+}
+
+/** Moves the viewer's read marker in one thread forward (never back). */
+export async function markRestThreadRead(projectId: string, channel: Channel, lastReadMessageId: string): Promise<void> {
+  await call<unknown>(POST(`/api/projects/${encodeURIComponent(projectId)}/chat/read`), noopDemo, {
+    body: { channel, lastReadMessageId },
+  });
 }

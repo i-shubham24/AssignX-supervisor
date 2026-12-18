@@ -22,6 +22,7 @@ import type {
   DoerLevel,
   HeldItem,
   HeldStats,
+  Inbox,
   PayoutAttention,
   Project,
   ProjectDoer,
@@ -83,6 +84,29 @@ export const fetchProject = (id: string, actor: string) =>
 export const fetchMessagePage = (projectId: string, channel: Channel, before: string | null = null, limit = CHAT_PAGE_SIZE) =>
   live() ? restAdapter.fetchRestMessagePage(projectId, channel, before, limit) : demoCall((db) => db.read.messagePage(projectId, channel, before, limit), 140);
 export const fetchHeld = () => (live() ? restAdapter.fetchRestHeld() : demoCall((db) => db.read.held()));
+
+/** Threads with unread counts. Demo: the seeded per-project counts. */
+export const fetchInbox = (actor: string): Promise<Inbox> =>
+  live()
+    ? restAdapter.fetchRestInbox()
+    : demoCall((db) => {
+        const items = db.read.projects(actor).flatMap((p) =>
+          (["client", "internal"] as const).map((channel) => ({
+            projectId: p.id,
+            projectCode: p.code,
+            title: p.title,
+            channel,
+            unreadCount: channel === "client" ? p.unread_client : p.unread_internal,
+            lastPreview: null,
+            lastAt: null,
+          })),
+        );
+        return { items, totalUnread: items.reduce((n, i) => n + i.unreadCount, 0) };
+      });
+
+/** Marks a thread read on the server. The demo keeps no read markers. */
+export const markThreadRead = (projectId: string, channel: Channel, lastReadMessageId: string) =>
+  live() ? restAdapter.markRestThreadRead(projectId, channel, lastReadMessageId) : Promise.resolve();
 
 /** Held-queue counts: the server's in live mode, worked out from the demo queue otherwise. */
 export const fetchHeldStats = (): Promise<HeldStats> =>

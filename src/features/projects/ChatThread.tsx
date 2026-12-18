@@ -2,7 +2,9 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { Check, Eye, EyeOff, Lock, Paperclip, SendHorizontal, ShieldAlert, Trash2, WifiOff } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Channel, Message, Project } from "@/types/domain";
-import { EMPTY, useAction, useMessagePages, useTickets } from "@/api/hooks";
+import { EMPTY, keys, useAction, useMessagePages, useTickets } from "@/api/hooks";
+import { useQueryClient } from "@tanstack/react-query";
+import { readTarget } from "@/lib/read-target";
 import { flattenMessagePages } from "@/api/message-pages";
 import * as api from "@/api/portal";
 import { createSendIds } from "@/lib/send-ids";
@@ -158,6 +160,31 @@ export function ChatThread({ project, channel, className }: { project: Project; 
   const virtualized = messages.length > VIRTUALIZE_THRESHOLD;
   const firstId = messages[0]?.id;
   const lastId = messages[messages.length - 1]?.id;
+
+  // Read up to the newest message from someone else, a second after it is on screen with
+  // the tab visible. The server marker only moves forward, so a repeat is harmless.
+  const queryClient = useQueryClient();
+  const target = readTarget(messages, me.id)?.id ?? null;
+  const marked = useRef<string | null>(null);
+  const [pageVisible, setPageVisible] = useState(() => typeof document === "undefined" || document.visibilityState === "visible");
+  useEffect(() => {
+    const update = () => setPageVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+  useEffect(() => {
+    if (!target || !pageVisible || marked.current === target) return;
+    const timer = window.setTimeout(() => {
+      marked.current = target;
+      api
+        .markThreadRead(project.id, channel, target)
+        .then(() => queryClient.invalidateQueries({ queryKey: keys.inbox }))
+        .catch(() => {
+          marked.current = null;
+        });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [target, pageVisible, project.id, channel, queryClient]);
 
   /** SP-22: fetch the next older page from the server with the backend's cursor. */
   const loadEarlier = useCallback(() => {

@@ -351,6 +351,24 @@ export interface Message {
   moderated_at: string | null;
   created_at: string;
   attachments: Attachment[];
+  /** True on the viewer's own messages (live only; the server says so). */
+  is_own?: boolean;
+}
+
+/** One row of `GET /chat/inbox`: a thread the viewer can read, with its unread count. */
+export interface InboxEntry {
+  projectId: string;
+  projectCode: string;
+  title: string | null;
+  channel: Channel;
+  unreadCount: number;
+  lastPreview: string | null;
+  lastAt: string | null;
+}
+
+export interface Inbox {
+  items: InboxEntry[];
+  totalUnread: number;
 }
 
 /**
