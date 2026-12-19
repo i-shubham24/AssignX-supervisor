@@ -573,7 +573,7 @@ interface NestInboxResponse {
     projectCode: string;
     title: string | null;
     channel: Channel;
-    last: { preview: string; createdAt: string } | null;
+    last: { preview: string; createdAt: string; senderLabel?: string | null; isOwn?: boolean } | null;
     unreadCount: number;
   }>;
   totalUnread?: number;
@@ -589,6 +589,7 @@ export function mapInbox(res: NestInboxResponse): Inbox {
     unreadCount: i.unreadCount ?? 0,
     lastPreview: i.last?.preview ?? null,
     lastAt: i.last?.createdAt ?? null,
+    lastSender: i.last ? (i.last.isOwn ? "You" : (i.last.senderLabel ?? null)) : null,
   }));
   return { items, totalUnread: res.totalUnread ?? items.reduce((n, i) => n + i.unreadCount, 0) };
 }

@@ -12,7 +12,8 @@ import { heldStatsFrom } from "../src/api/portal";
 import { mapInbox, fetchRestInbox, markRestThreadRead } from "../src/api/rest-adapter";
 import { unreadIn } from "../src/api/hooks";
 import { readTarget } from "../src/lib/read-target";
-import { moderationBadge } from "../src/features/shell/useBadges";
+import { chatsBadge, moderationBadge } from "../src/features/shell/useBadges";
+import { chatRows, filterChatRows } from "../src/lib/chat-list";
 
 type Seen = { method: string; path: string; body: unknown };
 const seen: Seen[] = [];
@@ -210,8 +211,36 @@ async function inbox() {
   assert(readTarget([msg("a", { sender_id: "me" })], "me") === null, "own messages never need reading (demo, by sender id)");
 }
 
+async function chatsPage() {
+  console.log("\nChats page (inbox list)");
+  const t = (projectId: string, projectCode: string, channel: "client" | "internal", unreadCount: number, lastAt: string | null, lastPreview: string | null = null, lastSender: string | null = null) =>
+    ({ projectId, projectCode, title: projectCode === "AX-2" ? "Bakery logo" : null, channel, unreadCount, lastAt, lastPreview, lastSender });
+  const inboxData = {
+    totalUnread: 4,
+    items: [
+      t("p1", "AX-1", "client", 2, "2026-12-19T10:00:00Z", "older client note", "Chat Client"),
+      t("p1", "AX-1", "internal", 1, "2026-12-19T11:00:00Z", "draft is up", "D-1001"),
+      t("p2", "AX-2", "client", 0, "2026-12-19T12:00:00Z", "Thanks", "You"),
+      t("p3", "AX-3", "client", 1, null),
+    ],
+  };
+  const rows = chatRows(inboxData);
+  assert(eq(rows.map((r) => r.code), ["AX-2", "AX-1", "AX-3"]), "one row per project, newest activity first, empty threads last");
+  const p1 = rows.find((r) => r.projectId === "p1")!;
+  assert(p1.unread === 3 && p1.unreadClient === 2 && p1.unreadInternal === 1, "a row adds up both threads and keeps each count");
+  assert(p1.lastPreview === "draft is up" && p1.lastSender === "D-1001" && p1.lastChannel === "internal", "a row shows the newest message of either thread");
+  assert(rows.find((r) => r.projectId === "p3")!.lastPreview === null, "a project with no messages still gets a row");
+  assert(eq(filterChatRows(rows, "", "unread").map((r) => r.code), ["AX-1", "AX-3"]), "Unread keeps only rows with something unread");
+  assert(eq(filterChatRows(rows, "bakery", "all").map((r) => r.code), ["AX-2"]), "search matches the title");
+  assert(eq(filterChatRows(rows, " ax-1 ", "all").map((r) => r.code), ["AX-1"]) && filterChatRows(rows, "draft", "all").length === 1, "search matches the code (trimmed, any case) and the last message");
+  assert(chatRows(undefined).length === 0, "no inbox yet, no rows");
+  assert(eq(chatsBadge(inboxData), { count: 4, urgent: false }) && eq(chatsBadge(undefined), { count: 0, urgent: false }), "the Chats badge is the server's total unread, never red");
+  const nested = mapInbox({ items: [{ projectId: "p1", projectCode: "AX-1", title: null, channel: "client", unreadCount: 0, last: { preview: "hi", createdAt: "2026-12-19T10:00:00Z", senderLabel: "Chat Client", isOwn: false } }, { projectId: "p2", projectCode: "AX-2", title: null, channel: "client", unreadCount: 0, last: { preview: "yo", createdAt: "2026-12-19T10:00:00Z", senderLabel: "Chat QQD", isOwn: true } }] });
+  assert(nested.items[0]!.lastSender === "Chat Client" && nested.items[1]!.lastSender === "You", "the last sender shows as the server labels it, or You for your own message");
+}
+
 /** Later tickets append their suites here. */
-const extraSuites: Array<() => Promise<void>> = [sends, moderation, inbox];
+const extraSuites: Array<() => Promise<void>> = [sends, moderation, inbox, chatsPage];
 
 main().catch((err) => {
   console.error("Unhandled error during QA Chat:", err);

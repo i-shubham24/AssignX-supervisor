@@ -364,6 +364,8 @@ export interface InboxEntry {
   unreadCount: number;
   lastPreview: string | null;
   lastAt: string | null;
+  /** Who sent the last message, as the viewer sees them ("You", "Chat Client", "D-1001"). */
+  lastSender: string | null;
 }
 
 export interface Inbox {

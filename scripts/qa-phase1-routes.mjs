@@ -57,6 +57,7 @@ const ALL_ROUTES = [
   { path: "/projects", component: "AllProjectsPage", auth: true, segments: ["qqd", "supervisor", "support"] },
   { path: "/projects/:id", component: "ProjectWorkspace", auth: true, segments: ["qqd", "supervisor", "support"] },
   { path: "/moderation", component: "ModerationPage", auth: true, segments: ["qqd", "supervisor", "support"] },
+  { path: "/chats", component: "ChatsPage", auth: true, segments: ["qqd", "supervisor", "support"] },
   { path: "/settings", component: "SettingsPage", auth: true, segments: ["all"] },
   // QQD only
   { path: "/stalled", component: "StalledPage", auth: true, segments: ["qqd"] },

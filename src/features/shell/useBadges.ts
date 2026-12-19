@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { EMPTY, useApplications, useDisbursements, useHeld, useHeldStats, useProjects, useRefunds, useTickets, useVerification } from "@/api/hooks";
+import { EMPTY, useApplications, useDisbursements, useHeld, useHeldStats, useInbox, useProjects, useRefunds, useTickets, useVerification } from "@/api/hooks";
 import { useMe } from "@/providers/session";
 import type { BadgeKey } from "@/routes/nav";
 import { SLA, TICKET_STATUS } from "@/lib/config";
@@ -7,7 +7,7 @@ import { readSla } from "@/lib/sla";
 import { isQuoteQueue, isAssignmentQueue, isSourcing, isActive, isQc, stalledReason } from "@/features/projects/queues";
 import { useNow } from "@/lib/use-now";
 import { env } from "@/lib/env";
-import type { HeldStats } from "@/types/domain";
+import type { HeldStats, Inbox } from "@/types/domain";
 
 export interface Badge {
   count: number;
@@ -23,6 +23,7 @@ export function useBadges(): Partial<Record<BadgeKey, Badge>> {
   const held = useHeld().data ?? EMPTY;
   // Live: the server's counts, already scoped to what this person may moderate.
   const heldStats = useHeldStats().data;
+  const inbox = useInbox().data;
   const live = env.backendMode === "rest";
   const tickets = useTickets({ enabled: seg !== "supervisor" }).data ?? EMPTY;
   const verification = useVerification({ enabled: seg !== "support" }).data ?? EMPTY;
@@ -54,6 +55,7 @@ export function useBadges(): Partial<Record<BadgeKey, Badge>> {
       active: { count: mine.filter(isActive).length, urgent: mine.some((p) => p.flag_count > 0 && !p.flags.every((f) => f.resolved_at)) },
       sourcing: { count: sourcing.length, urgent: sourcing.some((p) => breached(p.supervisor_assigned_at, SLA.sourcing.target, SLA.sourcing.escalate)) },
       qc: { count: qc.length, urgent: qc.some((p) => breached(p.progress_updated_at, SLA.qc.target, SLA.qc.escalate)) },
+      chats: chatsBadge(inbox),
       moderation:
         live && heldStats
           ? moderationBadge(heldStats)
@@ -63,10 +65,15 @@ export function useBadges(): Partial<Record<BadgeKey, Badge>> {
       stalled: { count: projects.filter((p) => stalledReason(p, now)).length, urgent: projects.some((p) => (stalledReason(p, now)?.lateBy ?? 0) > 30 * 60_000) },
       tickets: { count: openTickets.length, urgent: openTickets.some((t) => t.priority === "critical" && !t.first_response_at) },
     };
-  }, [projects, held, heldStats, live, tickets, verification, refunds, disbursements, applications, me.id, me.segment, now]);
+  }, [projects, held, heldStats, inbox, live, tickets, verification, refunds, disbursements, applications, me.id, me.segment, now]);
 }
 
 /** The moderation badge from server stats: the count, red once anything is overdue. */
+/** Unread chat messages across every thread; never red (reading is not an SLA). */
+export function chatsBadge(inbox: Pick<Inbox, "totalUnread"> | undefined): Badge {
+  return { count: inbox?.totalUnread ?? 0, urgent: false };
+}
+
 export function moderationBadge(stats: Pick<HeldStats, "count" | "overdueCount">): Badge {
   return { count: stats.count, urgent: stats.overdueCount > 0 };
 }

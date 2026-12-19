@@ -99,6 +99,7 @@ export const fetchInbox = (actor: string): Promise<Inbox> =>
             unreadCount: channel === "client" ? p.unread_client : p.unread_internal,
             lastPreview: null,
             lastAt: null,
+            lastSender: null,
           })),
         );
         return { items, totalUnread: items.reduce((n, i) => n + i.unreadCount, 0) };
