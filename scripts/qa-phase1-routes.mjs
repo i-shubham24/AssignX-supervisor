@@ -72,6 +72,7 @@ const ALL_ROUTES = [
   { path: "/training", component: "TrainingPage", auth: true, segments: ["qqd"] },
   { path: "/rates", component: "RatesPage", auth: true, segments: ["qqd"] },
   { path: "/ledger", component: "LedgerPage", auth: true, segments: ["qqd"] },
+  { path: "/quality", component: "QualityPage", auth: true, segments: ["qqd"] },
   // Supervisor and QQD
   { path: "/doers", component: "DoersPage", auth: true, segments: ["supervisor", "qqd"] },
   { path: "/doers/:id", component: "DoerProfilePage", auth: true, segments: ["supervisor", "qqd"] },
@@ -82,6 +83,7 @@ const ALL_ROUTES = [
   { path: "/qc/:id", component: "QcReviewPage", auth: true, segments: ["supervisor"] },
   { path: "/onboarding", component: "OnboardingPage", auth: true, segments: ["supervisor"] },
   { path: "/performance", component: "PerformancePage", auth: true, segments: ["supervisor"] },
+  { path: "/my-training", component: "MyTrainingPage", auth: true, segments: ["supervisor"] },
   // Support and QQD
   { path: "/tickets", component: "TicketsPage", auth: true, segments: ["support", "qqd"] },
   { path: "/tickets/:id", component: "TicketDetailPage", auth: true, segments: ["support", "qqd"] },

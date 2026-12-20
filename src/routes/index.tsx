@@ -33,6 +33,8 @@ const ProjectWorkspace = lazyWithRetry(() => import("@/features/projects/Project
 const AllProjectsPage = lazyWithRetry(() => import("@/features/projects/AllProjectsPage"));
 const TicketsPage = lazyWithRetry(() => import("@/features/support/TicketsPage"));
 const TicketDetailPage = lazyWithRetry(() => import("@/features/support/TicketDetailPage"));
+const QualityPage = lazyWithRetry(() => import("@/features/qqd/QualityPage"));
+const MyTrainingPage = lazyWithRetry(() => import("@/features/supervisor/MyTrainingPage"));
 
 export const router = createBrowserRouter([
   { path: "/sign-in", element: <SignInPage />, errorElement: <RouteError /> },
@@ -65,6 +67,7 @@ export const router = createBrowserRouter([
               { path: "training", element: <TrainingPage /> },
               { path: "rates", element: <RatesPage /> },
               { path: "ledger", element: <LedgerPage /> },
+              { path: "quality", element: <QualityPage /> },
             ],
           },
           {
@@ -84,6 +87,7 @@ export const router = createBrowserRouter([
               { path: "qc", element: <QcQueuePage /> },
               { path: "onboarding", element: <OnboardingPage /> },
               { path: "performance", element: <PerformancePage /> },
+              { path: "my-training", element: <MyTrainingPage /> },
             ],
           },
           {

@@ -257,9 +257,9 @@ function Composer({ p }: { p: Project }) {
                   { k: "Client quote", v: p.quote_amount_inr !== null ? formatInr(p.quote_amount_inr) : "" },
                   { k: "Delivery", v: p.delivery_duration_hours ? hoursToLabel(p.delivery_duration_hours) : "" },
                   { k: "Expires", v: p.quote_expires_at ? formatDateTime(p.quote_expires_at) : "No expiry" },
-                  { k: "AssignX share", v: p.margin_inr !== null ? formatInr(p.margin_inr) : "" },
                 ]}
               />
+              {p.quote_amount_inr ? <SplitBox quoteInr={p.quote_amount_inr} className="mt-3" /> : null}
               {expired ? <p className="mt-3 text-[13px] text-warning-ink">The client can't pay an expired quote. It cancels itself 24 hours after expiry.</p> : null}
               <div className="mt-4 flex flex-wrap gap-2">
                 {p.status === "awaiting_payment" && !expired ? (
@@ -310,20 +310,7 @@ function Composer({ p }: { p: Project }) {
                   {expiryPast ? <p className="mt-1 text-ink-muted">Shorten the duration or check the deadline with the client.</p> : null}
                 </div>
 
-                {split ? (
-                  <div className="rounded-xl border border-line-card p-3 text-[12.5px]">
-                    <div className="mb-2 flex items-center justify-between">
-                      <span className="font-medium text-ink-3">How it splits</span>
-                      <SideTag side="internal" />
-                    </div>
-                    <div className="grid grid-cols-3 gap-2 tabular">
-                      <span><span className="block text-ink-3">Doers {REVENUE_SPLIT.doer}%</span>{formatInr(split.doer)}</span>
-                      <span><span className="block text-ink-3">Supervisor {REVENUE_SPLIT.supervisor}%</span>{formatInr(split.supervisor)}</span>
-                      <span><span className="block text-ink-3">AssignX {PLATFORM_SHARE_PERCENT}%</span><b>{formatInr(split.platform)}</b></span>
-                    </div>
-                    <p className="mt-2 text-[12.5px] text-ink-3">All doers on the project share the doer amount.</p>
-                  </div>
-                ) : null}
+                {split ? <SplitBox quoteInr={minor ?? 0} /> : null}
 
                 <Button variant="primary" size="lg" className="w-full" disabled={expiryPast || !amount} loading={send.isPending} onClick={() => send.mutate(undefined)}>
                   <Send /> Send quote
@@ -336,5 +323,24 @@ function Composer({ p }: { p: Project }) {
       </div>
       <AttachmentPreviewDialog item={preview} open={Boolean(preview)} onOpenChange={(o) => !o && setPreview(null)} />
     </>
+  );
+}
+
+/** Where the client's money goes: supervisor, doer pool and AssignX, in INR. */
+function SplitBox({ quoteInr, className }: { quoteInr: number; className?: string }) {
+  const split = revenueSplit(quoteInr);
+  return (
+    <div className={`rounded-xl border border-line-card p-3 text-[12.5px] ${className ?? ""}`}>
+      <div className="mb-2 flex items-center justify-between">
+        <span className="font-medium text-ink-3">How it splits</span>
+        <SideTag side="internal" />
+      </div>
+      <div className="grid grid-cols-3 gap-2 tabular">
+        <span><span className="block text-ink-3">Supervisor {REVENUE_SPLIT.supervisor}%</span>{formatInr(split.supervisor)}</span>
+        <span><span className="block text-ink-3">Doer pool {REVENUE_SPLIT.doer}%</span>{formatInr(split.doer)}</span>
+        <span><span className="block text-ink-3">AssignX {PLATFORM_SHARE_PERCENT}%</span><b>{formatInr(split.platform)}</b></span>
+      </div>
+      <p className="mt-2 text-[12.5px] text-ink-3">All doers on the project share the doer pool.</p>
+    </div>
   );
 }

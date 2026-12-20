@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { findBadWords } from "@/lib/bad-words";
 import { Check, Eye, EyeOff, Lock, Paperclip, SendHorizontal, ShieldAlert, Trash2, WifiOff } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Channel, Message, Project } from "@/types/domain";
@@ -481,6 +482,9 @@ function MessageRow({
             </div>
           ) : null}
         </div>
+        {!removed && findBadWords(m.body).length ? (
+          <p className={cn("mt-1 text-[12px] font-semibold text-danger-ink", mine && "text-right")}>Abusive words flagged for the quality team</p>
+        ) : null}
         {held ? (
           <div className="mt-1.5 rounded-lg border border-warning-dot/40 bg-surface p-2.5 shadow-soft-sm">
             <div className="flex items-center gap-2">

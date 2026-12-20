@@ -646,6 +646,76 @@ async function runTests() {
   db.revokeOperator(appointed.id, "Coverage rotation ended", "op-meera");
   assert(!db.read.operators().some((o) => o.id === appointed.id), "QQD can revoke Support operator");
 
+  console.log("\n15. Quality oversight (order, split, rejections, conduct, reports, words, training):");
+  {
+    // Order: no supervisor before payment.
+    const unpaid = db.read.projects("op-meera").find((p) => p.status === "awaiting_payment");
+    if (unpaid) expectRejected(() => db.assignSupervisor(unpaid.id, "op-farhan", "op-meera"), "has not paid", "Supervisor cannot be allotted before the client pays");
+    const quotePending = db.read.projects("op-meera").find((p) => p.status === "awaiting_quote");
+    if (quotePending) expectRejected(() => db.assignSupervisor(quotePending.id, "op-farhan", "op-meera"), "Send the quote first", "Supervisor cannot be allotted before the quote");
+    expectRejected(() => db.assignSupervisor("p-1276", "op-farhan", "op-kabir"), "", "Only QQD allots supervisors");
+
+    // Split is 33 / 33 / 34.
+    const { revenueSplit } = await import("../src/lib/margin");
+    const sp = revenueSplit(100_000_00);
+    assert(sp.supervisor === 33_000_00 && sp.doer === 33_000_00 && sp.platform === 34_000_00, "Quote splits 33% supervisor, 33% doer pool, 34% AssignX");
+
+    // Bad words: whole words only, masked.
+    const { findBadWords, maskBadWords } = await import("../src/lib/bad-words");
+    assert(findBadWords("This is bullshit, chutiya").join(",") === "bullshit,chutiya", "Abusive English and Hinglish words are found");
+    assert(findBadWords("Classic assessment of Scunthorpe shitake").length === 0, "Words inside other words are not flagged");
+    assert(maskBadWords("what the fuck") === "what the f***", "Flagged words are masked");
+    const before = db.readLanguageFlags("op-meera").length;
+    db.sendMessage("p-1259", "internal", "Stop this bakwas, you idiot bastard", "op-kabir");
+    const flags = db.readLanguageFlags("op-meera");
+    assert(flags.length === before + 1 && Boolean(flags[0]?.masked_words.includes("b******")) && !!flags[0]?.masked_words.includes("b******"), "A chat message with abusive words is logged for QQD, not blocked");
+
+    // Two client rejections flag the project for QQD.
+    const delivered = db.read.projects("op-meera").find((p) => p.status === "delivered" && (p.client_rejection_count ?? 0) === 0 && p.revision_count === 0);
+    if (delivered) {
+      db.simulateClientRevision(delivered.id, "Wrong colours");
+      assert(!db.readRecheck("op-meera").some((p) => p.id === delivered.id), "One rejection does not flag the project");
+    }
+    assert(db.readRecheck("op-meera").some((p) => (p.client_rejection_count ?? 0) >= 2), "Projects sent back twice are in the QQD re-check list");
+    const flagged = db.readRecheck("op-meera")[0];
+    if (flagged) {
+      db.clearRecheck(flagged.id, "Checked files and the doer brief", "op-meera");
+      assert(!db.readRecheck("op-meera").some((p) => p.id === flagged.id), "QQD can clear a re-check");
+    }
+
+    // Conduct: rule break, suspend, remove; removed supervisors cannot be allotted.
+    db.conductSupervisorAction("op-farhan", { action: "rule_break", reason: "Shared a personal number with a doer." }, "op-meera");
+    const farhan = db.readQuality("op-meera").supervisors.find((s) => s.id === "op-farhan");
+    assert(farhan?.strikes === 1, "QQD can record a rule break on a supervisor");
+    db.conductSupervisorAction("op-farhan", { action: "removed", reason: "Repeated rule breaks after a warning." }, "op-meera");
+    const paid = db.read.projects("op-meera").find((p) => p.status === "in_progress" && p.paid_at && !p.supervisor_id);
+    if (paid) expectRejected(() => db.assignSupervisor(paid.id, "op-farhan", "op-meera"), "was removed", "A removed supervisor cannot be allotted");
+    expectRejected(() => db.conductSupervisorAction("op-kabir", { action: "suspended", reason: "Testing access control." }, "op-kabir"), "", "Supervisors cannot run conduct actions");
+    db.recordDoerRuleBreak("d-1011", "Asked the client for a direct number.", "op-meera");
+    assert((db.readQuality("op-meera").doers.find((d) => d.id === "d-1011")?.strikes ?? 0) >= 1, "QQD can record a rule break on a doer");
+
+    // Misconduct report from the supervisor lands with QQD.
+    const p1259 = db.read.project("p-1259", "op-kabir");
+    const pd = p1259?.doers[0];
+    if (pd) {
+      const e = db.raiseEscalation("p-1259", { project_doer_id: pd.id, reason: "Doer was rude to the client in chat.", call_requested: true }, "op-kabir");
+      assert(db.readEscalations("op-meera").some((x) => x.id === e.id && x.call_requested && x.supervisor_phone), "Supervisor report reaches QQD with a call request and phone");
+      db.resolveEscalation(e.id, "Called Kabir and warned the doer", "op-meera");
+      assert(db.readEscalations("op-meera").find((x) => x.id === e.id)?.status === "resolved", "QQD can close a doer report");
+    }
+
+    // Reviews both ways are visible to QQD.
+    const q = db.readQuality("op-meera");
+    assert(q.supervisors.some((s) => s.reviews.length > 0), "QQD sees doer reviews of supervisors");
+
+    // Supervisor training.
+    db.assignSupervisorTraining("tm-3", ["op-kabir"], "op-meera");
+    const mine = db.readMyTraining("op-kabir");
+    assert(mine.some((m) => m.id === "tm-3" && m.assigned_to_me) && !mine.some((m) => m.audience === "doer"), "Supervisors see their assigned trainings and no doer-only ones");
+    db.completeSupervisorTraining("tm-3", "op-kabir");
+    assert(db.readMyTraining("op-kabir").find((m) => m.id === "tm-3")?.done_by_me === true, "Supervisors can complete a training");
+  }
+
   console.log(`\n=================================================`);
   console.log(`QA Phase 2 Summary: ${passed} passed, ${failed} failed`);
   console.log(`=================================================\n`);

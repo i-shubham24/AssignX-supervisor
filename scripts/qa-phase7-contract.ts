@@ -319,6 +319,18 @@ async function main() {
       ["addCustomQcItem", () => api.saveQc("p-1", { checks: {}, custom_checks: [{ label: "Extra", done: true }], notes: "" }, "op")],
       ["removeQualityReport", () => api.removeAttachment("p-1", "f-1", "op", "quality_report")],
       ["setModuleDraft", () => api.setModuleState("tm-1", "draft", "op")],
+      ["fetchQuality", () => api.fetchQuality("op")],
+      ["conductSupervisorAction", () => api.conductSupervisorAction("op-1", { action: "rule_break", reason: "Shared a number" }, "op")],
+      ["recordDoerRuleBreak", () => api.recordDoerRuleBreak("d-1", "Shared a number", "op")],
+      ["fetchRecheck", () => api.fetchRecheck("op")],
+      ["clearRecheck", () => api.clearRecheck("p-1", "Checked", "op")],
+      ["raiseEscalation", () => api.raiseEscalation("p-1", { project_doer_id: "pd-1", reason: "Rude to client", call_requested: true }, "op")],
+      ["fetchEscalations", () => api.fetchEscalations("op")],
+      ["resolveEscalation", () => api.resolveEscalation("es-1", "Called", "op")],
+      ["fetchLanguageFlags", () => api.fetchLanguageFlags("op")],
+      ["fetchMyTraining", () => api.fetchMyTraining("op")],
+      ["completeSupervisorTraining", () => api.completeSupervisorTraining("tm-3", "op")],
+      ["assignSupervisorTraining", () => api.assignSupervisorTraining("tm-3", ["op-1"], "op")],
     ];
     for (const [name, run] of unplannedCalls) {
       seen.length = 0;

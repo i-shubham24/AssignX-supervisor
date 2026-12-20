@@ -124,6 +124,27 @@ export const usePayoutAttention = (o: Opts = {}) => {
   return useQuery({ queryKey: keys.payoutAttention, queryFn: () => api.fetchPayoutAttention(actor), enabled: o.enabled ?? true });
 };
 
+export const useQuality = (o: Opts = {}) => {
+  const actor = useActor();
+  return useQuery({ queryKey: ["portal", "quality", actor], queryFn: () => api.fetchQuality(actor), enabled: o.enabled ?? true });
+};
+export const useRecheck = (o: Opts = {}) => {
+  const actor = useActor();
+  return useQuery({ queryKey: ["portal", "recheck", actor], queryFn: () => api.fetchRecheck(actor), ...LIVE, enabled: o.enabled ?? true });
+};
+export const useEscalations = (o: Opts = {}) => {
+  const actor = useActor();
+  return useQuery({ queryKey: ["portal", "escalations", actor], queryFn: () => api.fetchEscalations(actor), ...FAST_LIVE, enabled: o.enabled ?? true });
+};
+export const useLanguageFlags = (o: Opts = {}) => {
+  const actor = useActor();
+  return useQuery({ queryKey: ["portal", "language-flags", actor], queryFn: () => api.fetchLanguageFlags(actor), ...LIVE, enabled: o.enabled ?? true });
+};
+export const useMyTraining = () => {
+  const actor = useActor();
+  return useQuery({ queryKey: ["portal", "my-training", actor], queryFn: () => api.fetchMyTraining(actor) });
+};
+
 /**
  * A portal action: runs the call, toasts the outcome, refreshes every portal query.
  * Errors pass through toUserError so database detail never reaches the screen.

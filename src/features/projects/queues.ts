@@ -11,6 +11,15 @@ export const isActiveDoer = (pd: ProjectDoer) => pd.status === "accepted" || pd.
 
 export const isQuoteQueue = (p: Project) => p.status === "awaiting_quote";
 export const isAwaitingPayment = (p: Project) => p.status === "awaiting_payment";
+/** Why a project cannot get a supervisor yet, or null when it can. Order: quote, payment, then supervisor. */
+export function allotBlockReason(p: Pick<Project, "status" | "paid_at" | "supervisor_id">): string | null {
+  if (p.status === "awaiting_quote") return "Send the quote first. A supervisor is allotted after the client pays.";
+  if (p.status === "awaiting_payment" || !p.paid_at) return "The client has not paid yet. A supervisor is allotted only after payment.";
+  if (p.status !== "in_progress") return "Only paid, live projects can get a supervisor.";
+  if (p.supervisor_id) return "This project already has a supervisor.";
+  return null;
+}
+
 export const isAssignmentQueue = (p: Project) => p.status === "in_progress" && Boolean(p.paid_at) && !p.supervisor_id;
 
 export const hasActiveDoer = (p: Project) => p.self_assigned || p.doers.some(isActiveDoer);

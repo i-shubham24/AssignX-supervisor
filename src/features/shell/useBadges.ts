@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { EMPTY, useApplications, useDisbursements, useHeld, useProjects, useRefunds, useTickets, useVerification } from "@/api/hooks";
+import { EMPTY, useApplications, useDisbursements, useEscalations, useHeld, useRecheck, useProjects, useRefunds, useTickets, useVerification } from "@/api/hooks";
 import { useMe } from "@/providers/session";
 import type { BadgeKey } from "@/routes/nav";
 import { SLA, TICKET_STATUS } from "@/lib/config";
@@ -24,6 +24,8 @@ export function useBadges(): Partial<Record<BadgeKey, Badge>> {
   const refunds = useRefunds({ enabled: seg === "qqd" }).data ?? EMPTY;
   const disbursements = useDisbursements({ enabled: seg === "qqd" }).data ?? EMPTY;
   const applications = useApplications({ enabled: seg === "qqd" }).data ?? EMPTY;
+  const escalations = useEscalations({ enabled: seg === "qqd" }).data ?? EMPTY;
+  const recheck = useRecheck({ enabled: seg === "qqd" }).data ?? EMPTY;
   // Re-evaluate on a clock so "late" turns red as time passes, not only on refetch.
   const now = useNow(30_000);
 
@@ -53,7 +55,8 @@ export function useBadges(): Partial<Record<BadgeKey, Badge>> {
       onboarding: { count: verification.filter((v) => v.stage === "supervisor_call" && v.assigned_supervisor_id === me.id).length, urgent: false },
       applications: { count: applications.filter((a) => a.status === "pending").length, urgent: false },
       stalled: { count: projects.filter((p) => stalledReason(p, now)).length, urgent: projects.some((p) => (stalledReason(p, now)?.lateBy ?? 0) > 30 * 60_000) },
+      quality: { count: escalations.filter((e) => e.status === "open").length + recheck.length, urgent: escalations.some((e) => e.status === "open" && e.call_requested) },
       tickets: { count: openTickets.length, urgent: openTickets.some((t) => t.priority === "critical" && !t.first_response_at) },
     };
-  }, [projects, held, tickets, verification, refunds, disbursements, applications, me.id, me.segment, now]);
+  }, [projects, held, tickets, verification, refunds, disbursements, applications, escalations, recheck, me.id, me.segment, now]);
 }

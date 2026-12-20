@@ -101,6 +101,18 @@ export const UNPLANNED = {
   removeQualityReport: "ASK-PRT-009-report-delete",
   setModuleDraft: "ASK-PRT-016-unpublish",
   stepUp: "ASK-PO-001-step-up",
+  fetchQuality: "ASK-QA-001-quality",
+  conductSupervisorAction: "ASK-QA-001-quality",
+  recordDoerRuleBreak: "ASK-QA-001-quality",
+  fetchRecheck: "ASK-QA-002-recheck",
+  clearRecheck: "ASK-QA-002-recheck",
+  raiseEscalation: "ASK-QA-003-escalation",
+  fetchEscalations: "ASK-QA-003-escalation",
+  resolveEscalation: "ASK-QA-003-escalation",
+  fetchLanguageFlags: "ASK-QA-004-language",
+  fetchMyTraining: "ASK-QA-005-supervisor-training",
+  completeSupervisorTraining: "ASK-QA-005-supervisor-training",
+  assignSupervisorTraining: "ASK-QA-005-supervisor-training",
 } as const;
 
 export type UnplannedCall = keyof typeof UNPLANNED;

@@ -457,6 +457,28 @@ export const setOnDuty = (operatorId: string, onDuty: boolean) =>
 export const markNotificationRead = (segment: Segment, id: string | "all") =>
   live() ? restAdapter.markRestNotificationRead(id) : demoCall((db) => db.markNotificationRead(segment, id), 80);
 
+/* Quality oversight ------------------------------------------------- */
+
+export const fetchQuality = (actor: string) => (live() ? unplanned("fetchQuality") : demoCall((db) => db.readQuality(actor), 160));
+export const conductSupervisorAction = (operatorId: string, input: Parameters<typeof dbTypes.conductSupervisorAction>[1], actor: string) =>
+  live() ? unplanned("conductSupervisorAction") : demoCall((db) => db.conductSupervisorAction(operatorId, input, actor));
+export const recordDoerRuleBreak = (doerId: string, reason: string, actor: string) =>
+  live() ? unplanned("recordDoerRuleBreak") : demoCall((db) => db.recordDoerRuleBreak(doerId, reason, actor));
+export const fetchRecheck = (actor: string) => (live() ? unplanned("fetchRecheck") : demoCall((db) => db.readRecheck(actor), 120));
+export const clearRecheck = (projectId: string, note: string, actor: string) =>
+  live() ? unplanned("clearRecheck") : demoCall((db) => db.clearRecheck(projectId, note, actor));
+export const raiseEscalation = (projectId: string, input: Parameters<typeof dbTypes.raiseEscalation>[1], actor: string) =>
+  live() ? unplanned("raiseEscalation") : demoCall((db) => db.raiseEscalation(projectId, input, actor));
+export const fetchEscalations = (actor: string) => (live() ? unplanned("fetchEscalations") : demoCall((db) => db.readEscalations(actor), 120));
+export const resolveEscalation = (id: string, note: string, actor: string) =>
+  live() ? unplanned("resolveEscalation") : demoCall((db) => db.resolveEscalation(id, note, actor));
+export const fetchLanguageFlags = (actor: string) => (live() ? unplanned("fetchLanguageFlags") : demoCall((db) => db.readLanguageFlags(actor), 120));
+export const fetchMyTraining = (actor: string) => (live() ? unplanned("fetchMyTraining") : demoCall((db) => db.readMyTraining(actor), 120));
+export const completeSupervisorTraining = (moduleId: string, actor: string) =>
+  live() ? unplanned("completeSupervisorTraining") : demoCall((db) => db.completeSupervisorTraining(moduleId, actor));
+export const assignSupervisorTraining = (moduleId: string, supervisorIds: string[], actor: string) =>
+  live() ? unplanned("assignSupervisorTraining") : demoCall((db) => db.assignSupervisorTraining(moduleId, supervisorIds, actor));
+
 /** False when live mode has no ticket for this call, so screens can disable the control. */
 export const isLiveCallAvailable = (name: string) => !live() || !c.isUnplanned(name);
 

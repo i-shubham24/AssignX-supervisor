@@ -32,6 +32,13 @@ export interface Operator {
   /** QQD lead flag: receives SLA escalations. */
   is_lead: boolean;
   joined_at: string;
+  /** Supervisors only. Removed or suspended supervisors cannot be allotted. */
+  status?: "active" | "suspended" | "removed";
+  /** Rule breaks recorded by QQD. */
+  strike_count?: number;
+  conduct_log?: DoerConductEntry[];
+  /** Work phone, for urgent calls from QQD. */
+  phone?: string | null;
 }
 
 /* ------------------------------------------------------------------ */
@@ -135,7 +142,7 @@ export interface DoerRating {
 
 export interface DoerConductEntry {
   id: string;
-  action: "review_cleared" | "warning" | "suspended" | "demoted" | "promoted" | "removed" | "restored";
+  action: "review_cleared" | "warning" | "rule_break" | "suspended" | "demoted" | "promoted" | "removed" | "restored";
   reason: string;
   actor_label: string;
   created_at: string;
@@ -231,6 +238,13 @@ export interface Project {
   client_review_note?: string | null;
   /** Supervisor post-completion ratings for active/completed doers (PRD 10.10). */
   doer_ratings?: DoerRating[];
+  /** Doers' reviews of the supervisor after the project. */
+  supervisor_reviews?: SupervisorReview[];
+  /** Times the client sent a delivery back. Two or more puts the project back with quality. */
+  client_rejection_count?: number;
+  /** Set when the project is flagged for QQD re-monitoring; cleared by QQD. */
+  quality_recheck_at?: string | null;
+  quality_recheck_cleared_at?: string | null;
   /** True when the client requested a 4th+ paid change awaiting a QQD quote. */
   paid_revision_pending?: boolean;
   /**
@@ -395,6 +409,8 @@ export interface Doer {
   joined_at: string;
   status: "active" | "suspended" | "removed";
   warning_count?: number;
+  /** Rule breaks recorded by QQD. */
+  strike_count?: number;
   suspension_until?: string | null;
   review_flagged?: boolean;
   conduct_log?: DoerConductEntry[];
@@ -553,7 +569,7 @@ export interface AuditLogEntry {
   actor_label: string;
   role: Segment | "system";
   action: string;
-  target_type: "project" | "payout" | "refund" | "message" | "doer" | "operator" | "preferences" | "ticket";
+  target_type: "project" | "payout" | "refund" | "message" | "doer" | "operator" | "preferences" | "ticket" | "training";
   target_id: string;
   before: string | null;
   after: string | null;
@@ -651,6 +667,9 @@ export interface TrainingModule {
   completion_by_category: Partial<Record<CategorySlug, number>>;
   /** Per-doer completions for QQD reporting (PRD 11.1, SP-20). */
   completion_by_doer?: DoerCompletionRecord[];
+  /** Supervisor-audience modules: who it is assigned to and who finished it. */
+  assigned_supervisor_ids?: string[];
+  completed_by_supervisor_ids?: string[];
 }
 
 export interface TrainingQuestion {
@@ -734,4 +753,68 @@ export interface PortalNotification {
   tone: "info" | "warning" | "danger" | "success";
   created_at: string;
   read_at: string | null;
+}
+
+/* ------------------------------------------------------------------ */
+/* Quality oversight                                                   */
+/* ------------------------------------------------------------------ */
+
+/** A doer's review of the supervisor after a project. */
+export interface SupervisorReview {
+  doer_id: string;
+  doer_code: string;
+  stars: number;
+  note: string;
+  created_at: string;
+}
+
+/** A supervisor reports doer misconduct; it lands with QQD at once. */
+export interface Escalation {
+  id: string;
+  project_id: string;
+  project_code: string;
+  doer_id: string;
+  doer_code: string;
+  supervisor_id: string;
+  supervisor_name: string;
+  supervisor_phone: string | null;
+  reason: string;
+  call_requested: boolean;
+  status: "open" | "resolved";
+  created_at: string;
+  resolved_at: string | null;
+  resolved_by: string | null;
+}
+
+/** A chat message with abusive words. Sending is never blocked; QQD sees the log. */
+export interface LanguageFlag {
+  id: string;
+  message_id: string;
+  project_id: string;
+  project_code: string;
+  channel: Channel;
+  sender_label: string;
+  /** Words with all but the first letter masked, for example f***. */
+  masked_words: string[];
+  /** The message with the flagged words masked. */
+  masked_body: string;
+  created_at: string;
+}
+
+/** One row on the QQD quality page. */
+export interface QualityPerson {
+  kind: "supervisor" | "doer";
+  id: string;
+  name: string;
+  code: string | null;
+  rating: number | null;
+  projects: number;
+  rejections: number;
+  /** Share of projects the client sent back, 0 to 100. Null with no projects yet. */
+  rejection_rate: number | null;
+  strikes: number;
+  status: "active" | "suspended" | "removed";
+  conduct_log: DoerConductEntry[];
+  /** Reviews received from the other side (doers about a supervisor, supervisors about a doer). */
+  reviews: { project_code: string; stars: number; note: string; by: string; created_at: string }[];
 }

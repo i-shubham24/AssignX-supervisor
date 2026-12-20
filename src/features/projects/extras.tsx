@@ -1,12 +1,12 @@
 import { useState } from "react";
-import { LifeBuoy, RotateCcw } from "lucide-react";
+import { LifeBuoy, PhoneCall, RotateCcw } from "lucide-react";
 import type { Flag, Project, ProjectDoer, Ticket } from "@/types/domain";
 import { useAction, useOperators, useProjectHistory } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Textarea } from "@/components/ui/field";
+import { Checkbox, Field, Input, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { DemoNote, EmptyState, Panel } from "@/components/portal/kit";
 import { SideTag } from "@/components/portal/pills";
@@ -38,6 +38,7 @@ export function RevisionBanner({ p }: { p: Project }) {
         </div>
         <p className="mt-0.5 text-ink-2">{p.client_revision_reason}</p>
         {p.revision_count >= FREE_REVISIONS ? <p className="mt-1 text-[13px] text-ink-3">All free revisions used. Additional changes require a paid quote from QQD.</p> : null}
+        {(p.client_rejection_count ?? 0) >= 2 ? <p className="mt-1 text-[13px] font-semibold text-danger-ink">Sent back {p.client_rejection_count} times. The quality team is checking this project.</p> : null}
       </div>
     </div>
   );
@@ -295,5 +296,79 @@ export function ChangeSupervisorButton({ p }: { p: Project }) {
         </Dialog>
       ) : null}
     </>
+  );
+}
+
+/* Report a doer (misconduct) ------------------------------------------ */
+
+/** One step: the supervisor reports a doer and QQD is alerted, with a call request if needed. */
+export function ReportDoerButton({ p }: { p: Project }) {
+  const me = useMe();
+  const doers = p.doers.filter((d) => d.status === "accepted" || d.status === "completed");
+  const [open, setOpen] = useState(false);
+  const [doerId, setDoerId] = useState(doers[0]?.id ?? "");
+  const [reason, setReason] = useState("");
+  const [call, setCall] = useState(true);
+  const send = useAction(() => api.raiseEscalation(p.id, { project_doer_id: doerId, reason, call_requested: call }, me.id), {
+    success: call ? "Quality team alerted. They will call you." : "Quality team alerted.",
+    onSuccess: () => {
+      setOpen(false);
+      setReason("");
+    },
+  });
+  if (!doers.length) return null;
+  return (
+    <>
+      <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
+        <PhoneCall /> Report a doer
+      </Button>
+      {open ? (
+        <Dialog open onOpenChange={setOpen}>
+          <DialogContent
+            title="Report a doer"
+            description="The quality team gets this at once. You can ask them to call you."
+            footer={
+              <>
+                <Button variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
+                <Button variant="primary" disabled={reason.trim().length < 10 || !doerId} loading={send.isPending} onClick={() => send.mutate(undefined)}>
+                  Send to quality team
+                </Button>
+              </>
+            }
+          >
+            <div className="space-y-3">
+              <Field label="Doer">
+                {({ id }) => <Select id={id} value={doerId} onChange={setDoerId} options={doers.map((d) => ({ value: d.id, label: d.doer_code }))} />}
+              </Field>
+              <Field label="What happened">
+                {({ id }) => <Textarea id={id} rows={3} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="For example: stopped replying, shared contact details, rude in chat" />}
+              </Field>
+              <Checkbox checked={call} onChange={setCall} label="Ask the quality team to call me" />
+            </div>
+          </DialogContent>
+        </Dialog>
+      ) : null}
+    </>
+  );
+}
+
+/* Reviews from doers --------------------------------------------------- */
+
+/** What the doers said about the supervisor after the project. Supervisor and QQD see it. */
+export function SupervisorReviewsPanel({ p }: { p: Project }) {
+  const reviews = p.supervisor_reviews ?? [];
+  if (!reviews.length) return null;
+  return (
+    <Panel title="Doer review of the supervisor">
+      <ul className="space-y-2 text-[13px]">
+        {reviews.map((r) => (
+          <li key={r.doer_id}>
+            <span className="font-mono font-bold">{r.doer_code}</span>
+            <span className="ml-2 font-semibold">{r.stars} of 5</span>
+            {r.note ? <p className="mt-0.5 text-ink-muted">{r.note}</p> : null}
+          </li>
+        ))}
+      </ul>
+    </Panel>
   );
 }

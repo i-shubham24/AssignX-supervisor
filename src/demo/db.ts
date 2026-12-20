@@ -40,7 +40,11 @@ import type {
   WorkspaceLogin,
   OperatorPreferences,
   TrainingQuestion,
+  Escalation,
+  LanguageFlag,
+  QualityPerson,
 } from "@/types/domain";
+import { findBadWords, maskBadWords, maskWord } from "@/lib/bad-words";
 import type { Currency, Minor } from "@/lib/money";
 import { formatInr, percentOf } from "@/lib/money";
 import {
@@ -66,7 +70,7 @@ import { portalError } from "@/lib/user-error";
 import { cleanText } from "@/lib/input-safety";
 import { checkWorkspaceUrl } from "@/lib/safe-url";
 import { computeRefundBreakdown, doerPoolLeft, effectivePayout, isWorkingDoer, projectMargin, projectSplit, reserveFor, revenueSplit } from "@/lib/margin";
-import { stalledReason } from "@/features/projects/queues";
+import { allotBlockReason, stalledReason } from "@/features/projects/queues";
 
 /* ------------------------------------------------------------------ */
 /* State                                                               */
@@ -104,7 +108,69 @@ const state = {
   supervisorPayouts: new Map<string, PayoutState>(),
   /** Cumulative FY payouts per doer, for TDS (BR-025). */
   fyPaid: new Map<string, Minor>(seed.doers.map((d, i) => [d.id, ((i * 7_919) % 9) * 4_000_00])),
+  escalations: [] as Escalation[],
+  languageFlags: [] as LanguageFlag[],
 };
+
+/* Demo quality data: supervisor phones and status, one project the client sent back twice,
+   doer reviews of supervisors, an open misconduct report and a chat with abusive words. */
+{
+  const phones: Record<string, string> = { "op-kabir": "+919800000101", "op-ananya": "+919800000102", "op-rohan": "+919800000103", "op-sana": "+919800000104", "op-farhan": "+919800000105" };
+  for (const o of state.operators) {
+    if (o.segment !== "supervisor") continue;
+    o.status = o.status ?? "active";
+    o.strike_count = o.strike_count ?? 0;
+    o.conduct_log = o.conduct_log ?? [];
+    o.phone = phones[o.id] ?? null;
+  }
+  const rohan = state.operators.find((o) => o.id === "op-rohan");
+  if (rohan) {
+    rohan.strike_count = 1;
+    rohan.conduct_log = [{ id: "sc-1", action: "rule_break", reason: "Shared a personal number with a doer in chat.", actor_label: "Meera Krishnan", created_at: new Date(Date.now() - 9 * 24 * HOUR).toISOString() }];
+  }
+  const twice = state.projects.find((p) => p.id === "p-1249");
+  if (twice) {
+    twice.revision_count = 2;
+    twice.client_rejection_count = 2;
+    twice.quality_recheck_at = new Date(Date.now() - 5 * HOUR).toISOString();
+    twice.quality_recheck_cleared_at = null;
+  }
+  const reviews: Record<string, { stars: number; note: string }> = {
+    "p-1228": { stars: 5, note: "Clear brief and quick answers." },
+    "p-1213": { stars: 4, note: "Helpful, but feedback came late once." },
+    "p-1224": { stars: 3, note: "Changed the scope twice without notice." },
+  };
+  for (const p of state.projects) {
+    const r = reviews[p.id];
+    const pd = p.doers.find((d) => d.status === "completed");
+    if (r && pd) p.supervisor_reviews = [{ doer_id: pd.doer_id, doer_code: pd.doer_code, stars: r.stars, note: r.note, created_at: p.approved_at ?? p.updated_at }];
+  }
+  const kabir = state.operators.find((o) => o.id === "op-kabir");
+  const p1255 = state.projects.find((p) => p.id === "p-1255");
+  const pd1255 = p1255?.doers[0];
+  if (kabir && p1255 && pd1255) {
+    state.escalations.push({
+      id: "es-1", project_id: p1255.id, project_code: p1255.code, doer_id: pd1255.doer_id, doer_code: pd1255.doer_code,
+      supervisor_id: kabir.id, supervisor_name: kabir.full_name, supervisor_phone: kabir.phone ?? null,
+      reason: "Doer stopped replying for two days and asked the client for a direct number.", call_requested: true,
+      status: "open", created_at: new Date(Date.now() - 50 * 60_000).toISOString(), resolved_at: null, resolved_by: null,
+    });
+  }
+  const qcModule = state.training.find((m) => m.id === "tm-3");
+  if (qcModule) {
+    qcModule.assigned_supervisor_ids = ["op-kabir", "op-rohan", "op-farhan"];
+    qcModule.completed_by_supervisor_ids = ["op-rohan"];
+  }
+  const p1262 = state.projects.find((p) => p.id === "p-1262");
+  const pd1262 = p1262?.doers[0];
+  if (p1262 && pd1262) {
+    state.messages.push({
+      id: "m-lang-1", project_id: p1262.id, channel: "internal", sender_role: "expert", sender_label: pd1262.doer_code, sender_id: pd1262.doer_id,
+      discipline: p1262.category, body: "This feedback is bakwas, what bullshit is this, fix the brief first.", state: "delivered", held_reason: null, screen_note: null,
+      moderated_by: null, moderated_at: null, created_at: new Date(Date.now() - 2 * HOUR).toISOString(), attachments: [],
+    });
+  }
+}
 
 // The failed transfer on AX-001219, so the retry queue has something in it.
 for (const p of state.projects) {
@@ -831,13 +897,20 @@ export function simulatePayment(projectId: string) {
   });
 }
 
+function assertAllottable(sup: Operator) {
+  if (sup.status === "removed") throw portalError(`${sup.full_name} was removed and cannot take projects.`);
+  if (sup.status === "suspended") throw portalError(`${sup.full_name} is suspended and cannot take projects.`);
+}
+
 export function assignSupervisor(projectId: string, supervisorId: string, actorId: string) {
   assertSegment(actorId, "qqd");
   const p = mustProject(projectId);
-  if (p.status !== "in_progress" || !p.paid_at) throw portalError("Only paid projects can be assigned.");
+  const blocked = allotBlockReason(p);
+  if (blocked) throw portalError(blocked);
   if (p.supervisor_id) throw portalError("This project already has a supervisor.");
   const sup = operator(supervisorId);
   if (!sup || sup.segment !== "supervisor") throw portalError("Choose a supervisor.");
+  assertAllottable(sup);
   p.supervisor_id = supervisorId;
   p.supervisor_assigned_at = nowIso();
   touch(p);
@@ -1047,6 +1120,7 @@ export function sendMessage(projectId: string, channel: Channel, body: string, a
     attachments: attachmentNames.map((name) => seed.attachment("chat", name, { uploaded_by_role: "coordinator", created_at: nowIso(), client_visible: channel === "client" })),
   };
   state.messages.push(message);
+  flagLanguage(message, p);
   touch(p);
   return clone(message);
 }
@@ -1481,7 +1555,13 @@ export function simulateClientRevision(projectId: string, reason: string) {
   const maxFree = FREE_REVISIONS + (p.extra_free_revisions ?? 0);
   if (p.revision_count >= maxFree) throw portalError(`All ${maxFree} free revisions are used. Further changes need a paid quote.`);
   p.revision_count += 1;
+  p.client_rejection_count = (p.client_rejection_count ?? 0) + 1;
   p.client_revision_reason = cleanText(reason, 1000).trim() || "Please adjust as discussed.";
+  if (p.client_rejection_count >= QUALITY_RECHECK_AFTER && !p.quality_recheck_at) {
+    p.quality_recheck_at = nowIso();
+    p.quality_recheck_cleared_at = null;
+    notify("qqd", "Client rejected twice", `${p.code} was sent back ${p.client_rejection_count} times. Check it again.`, "/quality", "danger");
+  }
   p.status = "in_progress";
   p.qc = null;
   p.qc_bounce_count = 0;
@@ -2028,6 +2108,7 @@ export function reassignSupervisor(projectId: string, supervisorId: string, reas
   if (p.supervisor_id === supervisorId) throw portalError("That supervisor already has this project.");
   const to = operator(supervisorId);
   if (to?.segment !== "supervisor") throw portalError("Choose a supervisor.");
+  assertAllottable(to);
   reason = cleanText(reason, 500).trim();
   if (reason.length < 5) throw portalError("Add a short reason.");
   const from = opName(p.supervisor_id);
@@ -2281,4 +2362,185 @@ export function buildChargebackEvidence(projectId: string, actorId: string): Cha
     deliverables: p.attachments.filter((a) => a.kind === "deliverable" || a.kind === "quality_report").map((a) => a.filename),
     client_messages: msgs.map((m) => ({ sender_role: m.sender_role, body: m.body, created_at: m.created_at })),
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* Quality oversight: rejections, conduct, escalations, reviews, words */
+/* ------------------------------------------------------------------ */
+
+/** Two client rejections on one project send it back to QQD for a fresh look. */
+export const QUALITY_RECHECK_AFTER = 2;
+
+function flagLanguage(m: Message, p: Project) {
+  const words = findBadWords(m.body);
+  if (!words.length || state.languageFlags.some((f) => f.message_id === m.id)) return;
+  state.languageFlags.unshift({
+    id: nextId("lf"), message_id: m.id, project_id: p.id, project_code: p.code, channel: m.channel, sender_label: m.sender_label,
+    masked_words: words.map(maskWord), masked_body: maskBadWords(m.body), created_at: m.created_at,
+  });
+  notify("qqd", "Abusive words in chat", `${m.sender_label} on ${p.code}.`, "/quality", "warning");
+}
+// Seeded chat is scanned once, the same way new messages are.
+for (const m of state.messages) {
+  const p = state.projects.find((x) => x.id === m.project_id);
+  if (p && findBadWords(m.body).length) {
+    state.languageFlags.unshift({
+      id: nextId("lf"), message_id: m.id, project_id: p.id, project_code: p.code, channel: m.channel, sender_label: m.sender_label,
+      masked_words: findBadWords(m.body).map(maskWord), masked_body: maskBadWords(m.body), created_at: m.created_at,
+    });
+  }
+}
+
+const rejections = (p: Project) => p.client_rejection_count ?? p.revision_count ?? 0;
+const counted = (p: Project) => p.status === "in_progress" || p.status === "in_review" || p.status === "delivered" || p.status === "completed";
+
+export function readQuality(actorId: string): { supervisors: QualityPerson[]; doers: QualityPerson[] } {
+  assertSegment(actorId, "qqd");
+  const supervisors: QualityPerson[] = state.operators.filter((o) => o.segment === "supervisor").map((o) => {
+    const mine = state.projects.filter((p) => p.supervisor_id === o.id && counted(p));
+    const sentBack = mine.filter((p) => rejections(p) > 0).length;
+    return {
+      kind: "supervisor", id: o.id, name: o.full_name, code: null, rating: o.average_rating, projects: mine.length, rejections: sentBack,
+      rejection_rate: mine.length ? Math.round((sentBack / mine.length) * 100) : null, strikes: o.strike_count ?? 0, status: o.status ?? "active",
+      conduct_log: clone(o.conduct_log ?? []),
+      reviews: mine.flatMap((p) => (p.supervisor_reviews ?? []).map((r) => ({ project_code: p.code, stars: r.stars, note: r.note, by: r.doer_code, created_at: r.created_at }))),
+    };
+  });
+  const doers: QualityPerson[] = state.doers.filter((d) => d.verification_status === "verified").map((d) => {
+    const mine = state.projects.filter((p) => counted(p) && p.doers.some((pd) => pd.doer_id === d.id && isWorkingDoer(pd)));
+    const sentBack = mine.filter((p) => rejections(p) > 0).length;
+    return {
+      kind: "doer", id: d.id, name: d.full_name, code: d.doer_code, rating: d.average_rating, projects: mine.length, rejections: sentBack,
+      rejection_rate: mine.length ? Math.round((sentBack / mine.length) * 100) : null, strikes: (d.strike_count ?? 0) + (d.warning_count ?? 0), status: d.status,
+      conduct_log: clone(d.conduct_log ?? []),
+      reviews: state.projects.flatMap((p) => (p.doer_ratings ?? []).filter((r) => r.doer_id === d.id).map((r) => ({
+        project_code: p.code, stars: Math.round((r.quality + r.timeliness + r.communication) / 3), note: r.notes, by: r.rated_by, created_at: r.rated_at,
+      }))),
+    };
+  });
+  return { supervisors, doers };
+}
+
+/** Projects the client sent back twice or more, still waiting for QQD to clear them. */
+export function readRecheck(actorId: string): Project[] {
+  assertSegment(actorId, "qqd");
+  return clone(state.projects.filter((p) => p.quality_recheck_at && !p.quality_recheck_cleared_at));
+}
+
+export function clearRecheck(projectId: string, note: string, actorId: string) {
+  const op = assertSegment(actorId, "qqd");
+  const p = mustProject(projectId);
+  if (!p.quality_recheck_at || p.quality_recheck_cleared_at) throw portalError("This project is not waiting for a quality check.");
+  const clean = cleanText(note, 500).trim();
+  if (clean.length < 5) throw portalError("Write what you checked.");
+  p.quality_recheck_cleared_at = nowIso();
+  touch(p);
+  log("progress", p, `Quality re-check done: ${clean}`, op.full_name);
+  recordAudit(actorId, "quality_recheck_cleared", "project", p.id, null, clean);
+}
+
+/** QQD conduct on a supervisor: rule break, suspend, remove, or restore. */
+export function conductSupervisorAction(operatorId: string, input: { action: "rule_break" | "suspended" | "removed" | "restored"; reason: string }, actorId: string) {
+  const op = assertSegment(actorId, "qqd");
+  const sup = state.operators.find((o) => o.id === operatorId && o.segment === "supervisor");
+  if (!sup) throw portalError("That supervisor was not found.");
+  const reason = cleanText(input.reason, 1000).trim();
+  if (reason.length < 10) throw portalError("Record a clear reason in at least a sentence.");
+  if (sup.status === "removed" && input.action !== "restored") throw portalError(`${sup.full_name} was already removed.`);
+  if (input.action === "rule_break") sup.strike_count = (sup.strike_count ?? 0) + 1;
+  else if (input.action === "suspended") { sup.status = "suspended"; sup.on_duty = false; }
+  else if (input.action === "removed") { sup.status = "removed"; sup.on_duty = false; }
+  else if (input.action === "restored") sup.status = "active";
+  const entry: DoerConductEntry = { id: nextId("sc"), action: input.action, reason, actor_label: op.full_name, created_at: nowIso() };
+  sup.conduct_log = [entry, ...(sup.conduct_log ?? [])];
+  log("ticket", null, `${sup.full_name}: ${input.action.replace(/_/g, " ")} (${reason})`, op.full_name);
+  recordAudit(actorId, `supervisor_${input.action}`, "operator", sup.id, null, reason);
+}
+
+/** QQD records a rule break on a doer. Suspend and remove go through conductDoerAction. */
+export function recordDoerRuleBreak(doerId: string, reason: string, actorId: string) {
+  const op = assertSegment(actorId, "qqd");
+  const d = state.doers.find((x) => x.id === doerId);
+  if (!d) throw portalError("That doer was not found.");
+  const clean = cleanText(reason, 1000).trim();
+  if (clean.length < 10) throw portalError("Record a clear reason in at least a sentence.");
+  d.strike_count = (d.strike_count ?? 0) + 1;
+  d.conduct_log = [{ id: nextId("dc"), action: "rule_break", reason: clean, actor_label: op.full_name, created_at: nowIso() }, ...(d.conduct_log ?? [])];
+  recordAudit(actorId, "doer_rule_break", "doer", d.id, null, clean);
+}
+
+/** A supervisor reports doer misconduct in one step. QQD is alerted, with a call request if asked. */
+export function raiseEscalation(projectId: string, input: { project_doer_id: string; reason: string; call_requested: boolean }, actorId: string) {
+  const p = mustProject(projectId);
+  const op = assertSegment(actorId, "supervisor", "qqd");
+  if (op.segment === "supervisor") assertSupervisorOwns(p, actorId);
+  const pd = p.doers.find((x) => x.id === input.project_doer_id);
+  if (!pd) throw portalError("Choose the doer.");
+  const reason = cleanText(input.reason, 1000).trim();
+  if (reason.length < 10) throw portalError("Say what happened in a sentence or two.");
+  const sup = operator(p.supervisor_id) ?? op;
+  const e: Escalation = {
+    id: nextId("es"), project_id: p.id, project_code: p.code, doer_id: pd.doer_id, doer_code: pd.doer_code,
+    supervisor_id: sup.id, supervisor_name: sup.full_name, supervisor_phone: sup.phone ?? null, reason, call_requested: input.call_requested,
+    status: "open", created_at: nowIso(), resolved_at: null, resolved_by: null,
+  };
+  state.escalations.unshift(e);
+  log("ticket", p, `Reported ${pd.doer_code}: ${reason}`, op.full_name);
+  recordAudit(actorId, "doer_misconduct_reported", "project", p.id, null, `${pd.doer_code}: ${reason}`);
+  notify("qqd", input.call_requested ? "Call the supervisor: doer issue" : "Doer issue reported", `${sup.full_name} on ${p.code} about ${pd.doer_code}.`, "/quality", "danger");
+  return clone(e);
+}
+
+export function readEscalations(actorId: string): Escalation[] {
+  const op = assertSegment(actorId, "supervisor", "qqd");
+  return clone(op.segment === "qqd" ? state.escalations : state.escalations.filter((e) => e.supervisor_id === op.id));
+}
+
+export function resolveEscalation(id: string, note: string, actorId: string) {
+  const op = assertSegment(actorId, "qqd");
+  const e = state.escalations.find((x) => x.id === id);
+  if (!e || e.status !== "open") throw portalError("This report is already closed.");
+  const clean = cleanText(note, 500).trim();
+  if (clean.length < 5) throw portalError("Write what was done.");
+  e.status = "resolved";
+  e.resolved_at = nowIso();
+  e.resolved_by = op.full_name;
+  recordAudit(actorId, "doer_misconduct_resolved", "project", e.project_id, null, clean);
+}
+
+export function readLanguageFlags(actorId: string): LanguageFlag[] {
+  assertSegment(actorId, "qqd");
+  return clone(state.languageFlags);
+}
+
+/** Supervisors see modules for supervisors (or both) that are published, with their own completion. */
+export function readMyTraining(actorId: string) {
+  const op = assertSegment(actorId, "supervisor");
+  return clone(
+    state.training
+      .filter((m) => m.state === "published" && (m.audience === "supervisor" || m.audience === "both"))
+      .map((m) => ({ ...m, assigned_to_me: (m.assigned_supervisor_ids ?? []).includes(op.id), done_by_me: (m.completed_by_supervisor_ids ?? []).includes(op.id) })),
+  );
+}
+
+export function completeSupervisorTraining(moduleId: string, actorId: string) {
+  const op = assertSegment(actorId, "supervisor");
+  const m = state.training.find((x) => x.id === moduleId);
+  if (!m || m.state !== "published" || (m.audience !== "supervisor" && m.audience !== "both")) throw portalError("That training is not open to supervisors.");
+  const done = m.completed_by_supervisor_ids ?? [];
+  if (!done.includes(op.id)) m.completed_by_supervisor_ids = [...done, op.id];
+  recordAudit(actorId, "supervisor_training_completed", "training", m.id, null, op.id);
+}
+
+export function assignSupervisorTraining(moduleId: string, supervisorIds: string[], actorId: string) {
+  assertSegment(actorId, "qqd");
+  const m = state.training.find((x) => x.id === moduleId);
+  if (!m) throw portalError("That module was not found.");
+  if (m.audience === "doer") throw portalError("Set the audience to supervisors or both first.");
+  const valid = supervisorIds.filter((id) => operator(id)?.segment === "supervisor");
+  m.assigned_supervisor_ids = valid;
+  for (const id of valid) {
+    if (id === seed.DEMO_IDENTITY.supervisor) notify("supervisor", "New training for you", m.title, "/my-training", "info");
+  }
+  recordAudit(actorId, "supervisor_training_assigned", "training", m.id, null, valid.join(","));
 }

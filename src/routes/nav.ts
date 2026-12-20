@@ -20,6 +20,8 @@ import {
   Users,
   UsersRound,
   Search,
+  ShieldCheck,
+  GraduationCap,
   type LucideIcon,
 } from "lucide-react";
 import type { Segment } from "@/types/domain";
@@ -42,7 +44,8 @@ export type BadgeKey =
   | "onboarding"
   | "tickets"
   | "stalled"
-  | "applications";
+  | "applications"
+  | "quality";
 
 export interface NavItem {
   to: string;
@@ -59,6 +62,7 @@ export const NAV: Record<Segment, NavItem[]> = {
     { to: "/quotes", label: "Quotes", icon: FileText, badge: "quotes", group: "Work" },
     { to: "/assignment", label: "To assign", icon: UserPlus, badge: "assignment", group: "Work" },
     { to: "/moderation", label: "Messages on hold", icon: ShieldAlert, badge: "moderation", group: "Work" },
+    { to: "/quality", label: "Quality watch", icon: ShieldCheck, badge: "quality", group: "Work" },
     { to: "/projects", label: "All projects", icon: Search, group: "Work" },
     { to: "/disbursement", label: "Payouts", icon: HandCoins, badge: "disbursement", group: "Money" },
     { to: "/refunds", label: "Refunds", icon: ReceiptText, badge: "refunds", group: "Money" },
@@ -79,6 +83,7 @@ export const NAV: Record<Segment, NavItem[]> = {
     { to: "/doers", label: "Doers", icon: UsersRound, group: "Doers" },
     { to: "/onboarding", label: "New doers", icon: BadgeCheck, badge: "onboarding", group: "Doers" },
     { to: "/performance", label: "My stats", icon: Gauge, group: "Doers" },
+    { to: "/my-training", label: "My training", icon: GraduationCap, group: "Doers" },
   ],
   support: [
     { to: "/", label: "Dashboard", icon: LayoutDashboard },

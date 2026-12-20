@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
-import { Star, UserPlus } from "lucide-react";
+import { Lock, Star, UserPlus } from "lucide-react";
+import { Link } from "react-router-dom";
 import { useAction, useOperators, useProjects } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, Money, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
 import { CategoryBadge, Code, Pill, UrgencyPill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
-import { isAssignmentQueue } from "@/features/projects/queues";
+import { allotBlockReason, isAssignmentQueue } from "@/features/projects/queues";
 import { LoadMeter } from "@/features/overview/OverviewPage";
 import { SLA, SUPERVISOR_CAPACITY_WARN } from "@/lib/config";
 import { readSla, slaRank } from "@/lib/sla";
@@ -25,11 +26,12 @@ export default function AssignmentPage() {
     () => (data ?? []).filter(isAssignmentQueue).sort((a, b) => slaRank(readSla(a.paid_at, SLA.assignment.target, SLA.assignment.escalate)) - slaRank(readSla(b.paid_at, SLA.assignment.target, SLA.assignment.escalate))),
     [data],
   );
-  const supervisors = (operators.data ?? []).filter((o) => o.segment === "supervisor");
+  const supervisors = (operators.data ?? []).filter((o) => o.segment === "supervisor" && o.status !== "removed");
+  const waiting = useMemo(() => (data ?? []).filter((p) => p.status === "awaiting_quote" || p.status === "awaiting_payment"), [data]);
 
   return (
     <>
-      <PageHeader title="To assign" sub="Paid projects that need a supervisor." />
+      <PageHeader title="To assign" sub="Paid projects that need a supervisor. Order: quote, client pays, then you pick the supervisor." />
       {error ? (
         <Panel><ErrorState error={error} onRetry={() => void refetch()} /></Panel>
       ) : isLoading ? (
@@ -41,6 +43,20 @@ export default function AssignmentPage() {
           {rows.map((p) => <AssignCard key={p.id} p={p} supervisors={supervisors} />)}
         </div>
       )}
+      {waiting.length ? (
+        <Panel className="mt-6" title="Not paid yet" sub="These cannot get a supervisor until the client pays.">
+          <ul className="divide-y divide-line-subtle">
+            {waiting.map((p) => (
+              <li key={p.id} className="flex flex-wrap items-center gap-2 py-2.5 text-[13px]">
+                <Lock className="h-3.5 w-3.5 shrink-0 text-ink-3" aria-hidden="true" />
+                <Code>{p.code}</Code>
+                <Link to={p.status === "awaiting_quote" ? `/quotes/${p.id}` : `/projects/${p.id}`} className="min-w-0 flex-1 truncate font-semibold hover:underline">{p.title}</Link>
+                <span className="w-full text-ink-3 sm:w-auto">{allotBlockReason(p)}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
     </>
   );
 }
@@ -48,7 +64,7 @@ export default function AssignmentPage() {
 function AssignCard({ p, supervisors }: { p: Project; supervisors: Operator[] }) {
   const me = useMe();
   const ranked = [...supervisors].sort((a, b) => Number(b.categories.includes(p.category)) - Number(a.categories.includes(p.category)) || Number(b.on_duty) - Number(a.on_duty) || a.active_project_count - b.active_project_count);
-  const [pick, setPick] = useState<string | null>(ranked.find((s) => s.on_duty && s.categories.includes(p.category))?.id ?? null);
+  const [pick, setPick] = useState<string | null>(ranked.find((s) => s.on_duty && s.status !== "suspended" && s.categories.includes(p.category))?.id ?? null);
   const assign = useAction(() => api.assignSupervisor(p.id, pick ?? "", me.id), { success: () => `Assigned to ${supervisors.find((s) => s.id === pick)?.full_name}.` });
 
   return (
@@ -68,17 +84,20 @@ function AssignCard({ p, supervisors }: { p: Project; supervisors: Operator[] })
             const fits = s.categories.includes(p.category);
             const near = s.active_project_count > SUPERVISOR_CAPACITY_WARN;
             const selected = pick === s.id;
+            const suspended = s.status === "suspended";
             return (
               <li key={s.id}>
                 <button
                   type="button"
                   role="radio"
                   aria-checked={selected}
+                  disabled={suspended}
                   onClick={() => setPick(s.id)}
                   className={cn(
                     "flex w-full flex-col rounded-xl border p-3 text-left transition-[border-color,background-color,box-shadow]",
                     selected ? "border-primary bg-primary-light/60 ring-2 ring-primary/15" : "border-line-card hover:border-line",
                     !fits && "opacity-70",
+                    suspended && "cursor-not-allowed opacity-50",
                   )}
                 >
                   <span className="flex items-center gap-2">
@@ -90,6 +109,8 @@ function AssignCard({ p, supervisors }: { p: Project; supervisors: Operator[] })
                   <span className="mt-2"><LoadMeter value={s.active_project_count} /></span>
                   {near ? <span className="mt-1 text-[12.5px] font-semibold text-warning-ink">Near capacity</span> : null}
                   {!fits ? <span className="mt-1 text-[12.5px] text-ink-3">Outside their categories</span> : null}
+                  {s.strike_count ? <span className="mt-1 text-[12.5px] font-semibold text-warning-ink">{s.strike_count} rule break{s.strike_count === 1 ? "" : "s"}</span> : null}
+                  {suspended ? <span className="mt-1 text-[12.5px] font-semibold text-danger-ink">Suspended</span> : null}
                 </button>
               </li>
             );

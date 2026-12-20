@@ -2,13 +2,13 @@ import { useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 import { ExternalLink, Paperclip, PlayCircle, Plus, Trash2, Upload } from "lucide-react";
 import { toast } from "sonner";
-import { useAction, useTrainingModule } from "@/api/hooks";
+import { useAction, useOperators, useTrainingModule } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { ErrorState, PageHeader, Panel, ProgressBar } from "@/components/portal/kit";
 import { CategoryBadge, Code, Pill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
-import { Field, Input, Textarea } from "@/components/ui/field";
+import { Checkbox, Field, Input, Textarea } from "@/components/ui/field";
 import { Select } from "@/components/ui/select";
 import { CATEGORIES, CATEGORY_SLUGS } from "@/lib/config";
 import { rememberSessionFile } from "@/lib/attachment-files";
@@ -181,6 +181,7 @@ function Editor({ m }: { m: TrainingModule }) {
               <Field label="Category">{({ id }) => <Select id={id} value={category} onChange={setCategory} options={[{ value: "all", label: "All categories" }, ...CATEGORY_SLUGS.map((c) => ({ value: c, label: CATEGORIES[c].label }))]} />}</Field>
             </div>
           </Panel>
+          {m.audience !== "doer" ? <SupervisorAssignPanel m={m} /> : null}
           <Panel title="Completion">
             <div className="flex items-baseline justify-between text-[13px]">
               <span className="text-ink-3">{m.completions} done</span>
@@ -257,5 +258,32 @@ function Editor({ m }: { m: TrainingModule }) {
         </div>
       </div>
     </>
+  );
+}
+
+/** QQD picks which supervisors must take this module and sees who finished it. */
+function SupervisorAssignPanel({ m }: { m: TrainingModule }) {
+  const me = useMe();
+  const operators = useOperators();
+  const supervisors = (operators.data ?? []).filter((o) => o.segment === "supervisor" && o.status !== "removed");
+  const [picked, setPicked] = useState<string[]>(m.assigned_supervisor_ids ?? []);
+  const done = new Set(m.completed_by_supervisor_ids ?? []);
+  const save = useAction(() => api.assignSupervisorTraining(m.id, picked, me.id), { success: "Supervisors assigned." });
+  return (
+    <Panel title="Assign to supervisors" sub={m.state === "published" ? undefined : "Supervisors see it once it is published."}>
+      <ul className="space-y-1">
+        {supervisors.map((s) => (
+          <li key={s.id} className="flex items-center justify-between gap-2">
+            <Checkbox
+              checked={picked.includes(s.id)}
+              onChange={(on) => setPicked((cur) => (on ? [...cur, s.id] : cur.filter((x) => x !== s.id)))}
+              label={s.full_name}
+            />
+            {done.has(s.id) ? <span className="text-[12.5px] font-semibold text-success-ink">Done</span> : null}
+          </li>
+        ))}
+      </ul>
+      <Button className="mt-3 w-full" loading={save.isPending} onClick={() => save.mutate(undefined)}>Save</Button>
+    </Panel>
   );
 }

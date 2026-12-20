@@ -46,7 +46,7 @@ import { Button } from "@/components/ui/button";
 import { Tip } from "@/components/ui/overlay";
 import { safeWorkspaceHref } from "@/lib/safe-url";
 import { ChatThread } from "./ChatThread";
-import { AskSupportButton, ChangeSupervisorButton, ClientDemoBar, FlagReplyButton, HistoryPanel, ReplaceDoerButton, RevisionBanner } from "./extras";
+import { AskSupportButton, ChangeSupervisorButton, ClientDemoBar, FlagReplyButton, HistoryPanel, ReplaceDoerButton, ReportDoerButton, RevisionBanner, SupervisorReviewsPanel } from "./extras";
 import { OfferDialog } from "./OfferDialog";
 import { ProgressDialog, SnapshotDialog, WorkingLinkDialog } from "./dialogs";
 import { hasActiveDoer, isActiveDoer, isSourcing, openFlags } from "./queues";
@@ -99,6 +99,7 @@ export default function ProjectWorkspace() {
           canAct ? (
             <>
               {isAssignedSupervisor ? <AskSupportButton p={p} /> : null}
+              {isAssignedSupervisor ? <ReportDoerButton p={p} /> : null}
               {p.status === "in_review" ? (
                 <Button asChild variant="primary" size="lg">
                   <Link to={`/qc/${p.id}`}>
@@ -125,6 +126,7 @@ export default function ProjectWorkspace() {
           <BriefPanel p={p} canEdit={canAct} />
           {me.segment !== "support" ? <MoneyPanel p={p} /> : null}
           {p.flags.length ? <FlagsPanel p={p} canAct={canAct} /> : null}
+          {me.segment !== "support" ? <SupervisorReviewsPanel p={p} /> : null}
           <ClientDemoBar p={p} />
           <HistoryPanel p={p} />
         </div>
@@ -214,6 +216,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
         <p className="text-sm text-ink-muted">
           {p.status === "awaiting_quote" ? "QQD quotes within 30 minutes." : `Quote sent ${p.quote_sent_at ? formatRelative(p.quote_sent_at) : ""}. ${p.quote_expires_at ? `Expires ${formatRelative(p.quote_expires_at)}.` : "No deadline, so the quote does not expire."}`}
         </p>
+        {!p.supervisor_id ? <p className="mt-1 text-[13px] text-ink-3">A supervisor is allotted only after the client pays.</p> : null}
         {me.segment === "qqd" && p.status === "awaiting_payment" ? (
           <Button asChild className="mt-3">
             <Link to={`/quotes/${p.id}`}>Change or reopen the quote <ArrowRight /></Link>
@@ -232,6 +235,11 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
     return (
       <Panel tone="warning" title="Paid, waiting for a supervisor">
         <SlaClock since={p.paid_at} target={SLA.assignment.target} escalate={SLA.assignment.escalate} />
+        {me.segment === "qqd" ? (
+          <Button asChild variant="primary" className="mt-3">
+            <Link to="/assignment">Pick a supervisor <ArrowRight /></Link>
+          </Button>
+        ) : null}
       </Panel>
     );
   }
@@ -310,7 +318,7 @@ function NextStep({ p, canAct }: { p: Project; canAct: boolean }) {
       <Panel title="Work in progress" tone={blocked.length ? "warning" : undefined} actions={p.deadline_utc ? <SlaClock deadline={p.deadline_utc} warnWithin={24 * HOUR} /> : null}>
         {blocked.length ? (
           <div className="mb-3 flex items-center gap-2 rounded-xl border border-warning-dot/30 bg-warning-bg px-3 py-2 text-[13px] font-semibold text-warning-ink">
-            <Link2 className="h-4 w-4" /> {blocked.map((b) => b.doer_code).join(", ")} cannot start until you set a working link.
+            <Link2 className="h-4 w-4 shrink-0" /> Give {blocked.map((b) => b.doer_code).join(", ")} the workspace link below. They cannot start without it.
           </div>
         ) : null}
         {snapshotDue ? (
@@ -528,11 +536,11 @@ function TeamPanel({ p, canAct }: { p: Project; canAct: boolean }) {
                         <span className="flex-1 truncate font-semibold text-danger-ink">This link is not allowed. Replace it.</span>
                       )
                     ) : (
-                      <span className="flex-1 font-semibold text-warning-ink">No working link. The doer is blocked.</span>
+                      <span className="flex-1 font-semibold text-warning-ink">No workspace link yet. The doer cannot start.</span>
                     )}
                     {canAct && me.segment === "supervisor" ? (
                       <Button size="xs" variant={d.working_link ? "ghost" : "primary"} onClick={() => setLinkFor(d)}>
-                        {d.working_link ? "Change" : "Set link"}
+                        {d.working_link ? "Change link" : "Give workspace link"}
                       </Button>
                     ) : null}
                     {d.working_link ? <ExternalLink className="h-3.5 w-3.5 text-ink-3" aria-hidden="true" /> : null}

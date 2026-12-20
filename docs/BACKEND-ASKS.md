@@ -2,7 +2,7 @@
 
 Short list of what the portal needs that no ticket in `documentation/backend-audit/backend-tickets.md` covers yet, or covers differently. Each ask names the ticket it belongs to. The portal sends exactly the ticket shapes today (`src/api/contract.ts`); every call below fails as "not connected yet" in live mode and sends no request until the ask is settled.
 
-Last updated 2026-12-17.
+Last updated 2026-12-20.
 
 ## Money and security
 
@@ -46,6 +46,20 @@ Last updated 2026-12-17.
 | ASK-AX-005-conduct | AX-005, DO-011 | Warnings and suspensions from QQD. DO-011 covers level changes only, which the portal now sends. |
 | ASK-FND-005-portal-audit | FND-005 | Reading the audit log, the activity feed and a project's history from the portal. |
 | ASK-NT-006-staff | NT-006 | `GET/PUT /users/me/notification-preferences` is client only today. Staff need it with `{ email, whatsapp, push }`. In-app stays on and is not sent. |
+
+## Quality oversight (client requests, 2026-12-20)
+
+These work fully in demo mode. In live mode each call fails as "not connected yet" and sends no request.
+
+| Ask | Ticket | What the portal needs |
+| --- | --- | --- |
+| ASK-QA-000-allot-gate | PRT-002 | Confirm `POST /portal/projects/:id/assign-supervisor` rejects a project with no captured payment (`paid_at` null) and rejects a supervisor whose status is suspended or removed. The portal already blocks both on screen. Add `status` (`active`, `suspended`, `removed`), `strikeCount` and `phoneE164` to the PRT-002 supervisor list. |
+| ASK-QA-001-quality | AX-005 | `GET /portal/quality/people` returning, per supervisor and per doer: rating, project count, projects the client sent back, rejection rate, strike count, status, conduct log, and reviews received. `POST /portal/staff/:id/conduct { action: "rule_break" \| "suspended" \| "removed" \| "restored", reason }` for supervisors and `POST /portal/doers/:id/conduct { action: "rule_break", reason }` for doers (QQD only, audited). |
+| ASK-QA-002-recheck | PRJ (revisions) | Count client rejections per project (`clientRejectionCount`) and set `qualityRecheckAt` when it reaches 2. `GET /portal/quality/recheck` lists flagged projects with supervisor and doers; `POST /portal/projects/:id/quality-recheck/clear { note }` clears it (QQD, audited). |
+| ASK-QA-003-escalation | SUP | A supervisor reports doer misconduct: `POST /portal/projects/:id/escalations { projectDoerId, reason, callRequested }`, notifying QQD at once (in-app plus WhatsApp or call when `callRequested`). `GET /portal/escalations` (QQD all, supervisor own) returns the supervisor's phone. `POST /portal/escalations/:id/resolve { note }`. |
+| ASK-QA-004-language | CH (chat) | Abusive-word flagging on chat messages, without blocking. Store `{ messageId, projectId, channel, senderLabel, maskedWords, maskedBody, createdAt }` and serve `GET /portal/messages/language-flags` to QQD. The word list is in `src/lib/bad-words.ts`; the server should own the list and the masking. The chat already marks flagged messages on screen in live mode. |
+| ASK-QA-005-supervisor-training | PRT-016 | Supervisor-audience training: `PUT /portal/training/:id/assignees { supervisorIds }` (QQD), `GET /portal/training/mine` (supervisor: published modules for supervisors or both, with `assignedToMe` and `doneByMe`), and `POST /portal/training/:id/complete` (supervisor). |
+| ASK-QA-006-supervisor-reviews | PRT (ratings) | Doers' reviews of the supervisor after a project (`stars`, `note`) on the project detail and in ASK-QA-001. The doer side lives in Dolancer. |
 
 ## Contract differences to agree
 
