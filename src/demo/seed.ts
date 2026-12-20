@@ -20,6 +20,7 @@ import type {
   ProjectDoer,
   RateBand,
   RefundRequest,
+  ResumeReview,
   SupervisorApplication,
   LedgerEntry,
   Ticket,
@@ -668,6 +669,27 @@ export const verificationCases: VerificationCase[] = [
     id: "vc-4", doer_id: "d-1024", doer_code: "R-1024", full_name: "Ananya Sen", declared_name: "Ananya Sen", fields: ["marketing"], submitted_at: ago(3 * DAY),
     stage: "rejected", documents: [{ kind: "pan", label: "PAN card", legible: false, name_matches: null }, { kind: "photo_id", label: "Voter ID", legible: true, name_matches: true }],
     payout_method: "upi", payout_name_matches: null, assigned_supervisor_id: null, rejection_reason: "PAN image is blurred. Please upload a clear photo of the full card.",
+  },
+];
+
+/* Doer resumes and portfolios for QQD to approve -------------------- */
+
+export const resumeReviews: ResumeReview[] = [
+  {
+    id: "rr-1", doer_id: "d-1022", doer_code: "R-1022", full_name: "Ira Malhotra", submitted_at: ago(2 * HOUR),
+    file: { id: "rf-1022", name: "ira-malhotra-resume.pdf", mime_type: "application/pdf", size_bytes: 412_000 },
+    links: [], status: "pending", note: null, decided_at: null, decided_by: null,
+  },
+  {
+    id: "rr-2", doer_id: "d-1021", doer_code: "R-1021", full_name: "Yash Thakur", submitted_at: ago(5 * HOUR),
+    file: { id: "rf-1021", name: "yash-thakur-cv.png", mime_type: "image/png", size_bytes: 1_840_000 },
+    links: ["https://www.behance.net/yashthakur", "http://yash-portfolio.example.com"],
+    status: "pending", note: null, decided_at: null, decided_by: null,
+  },
+  {
+    id: "rr-3", doer_id: "d-1023", doer_code: "R-1023", full_name: "Dhruv Nair", submitted_at: ago(1 * DAY),
+    file: null, links: ["https://github.com/dhruvnair", "https://dhruvnair.dev"],
+    status: "pending", note: null, decided_at: null, decided_by: null,
   },
 ];
 

@@ -479,6 +479,16 @@ export const completeSupervisorTraining = (moduleId: string, actor: string) =>
 export const assignSupervisorTraining = (moduleId: string, supervisorIds: string[], actor: string) =>
   live() ? unplanned("assignSupervisorTraining") : demoCall((db) => db.assignSupervisorTraining(moduleId, supervisorIds, actor));
 
+export const fetchResumeReviews = (actor: string) =>
+  live() ? unplanned("fetchResumeReviews") : demoCall((db) => db.readResumeReviews(actor, "pending"), 120);
+export const decideResumeReview = (id: string, decision: "approved" | "changes", note: string, actor: string) =>
+  live() ? unplanned("decideResumeReview") : demoCall((db) => db.decideResumeReview(id, decision, note, actor));
+/** Live: a short-lived signed URL for the resume file. Demo has no real file. */
+export const fetchResumeFileUrl = (reviewId: string): Promise<string> => {
+  if (live()) return unplanned("fetchResumeFileUrl");
+  return Promise.reject(portalError(reviewId ? "Demo files have no real download." : "That file was not found."));
+};
+
 /** False when live mode has no ticket for this call, so screens can disable the control. */
 export const isLiveCallAvailable = (name: string) => !live() || !c.isUnplanned(name);
 

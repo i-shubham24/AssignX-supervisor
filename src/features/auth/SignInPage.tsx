@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { Navigate, useNavigate, useSearchParams } from "react-router-dom";
+import { internalPath } from "@/lib/safe-url";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { ArrowRight, Check, ShieldCheck } from "lucide-react";
 import { useSession } from "@/providers/session";
@@ -33,8 +34,12 @@ const SEGMENT_DOT: Record<Segment, string> = {
  * `/auth/2fa/validate`), or lets you pick a demo segment when `VITE_DEMO_MODE` is on.
  */
 export default function SignInPage() {
-  const { operator, signIn, refreshSession, signOut } = useSession();
+  const { operator, loading, signIn, refreshSession, signOut } = useSession();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  // Same-origin path only; anything else returns to home.
+  const rawNext = internalPath(params.get("next"));
+  const returnTo = rawNext && !rawNext.startsWith("/sign-in") ? rawNext : "/";
   const [step, setStep] = useState<"email" | "code" | "mfa">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -43,11 +48,12 @@ export default function SignInPage() {
   const [error, setError] = useState<string | null>(null);
   const [restTempToken, setRestTempToken] = useState<string | null>(null);
 
-  if (operator) return <Navigate to="/" replace />;
+  if (operator) return <Navigate to={returnTo} replace />;
+  if (loading) return null;
 
   const enter = (segment: Segment) => {
     signIn(segment);
-    navigate("/", { replace: true });
+    navigate(returnTo, { replace: true });
   };
 
   const submitEmail = async (e: React.FormEvent) => {
@@ -139,7 +145,7 @@ export default function SignInPage() {
         setRestTokens(data.accessToken, data.refreshToken);
       }
       await refreshSession();
-      navigate("/", { replace: true });
+      navigate(returnTo, { replace: true });
     } catch (err) {
       setError(toUserError(err, "That email code was invalid or expired."));
     } finally {
@@ -187,7 +193,7 @@ export default function SignInPage() {
         setRestTokens(data.accessToken, data.refreshToken);
       }
       await refreshSession();
-      navigate("/", { replace: true });
+      navigate(returnTo, { replace: true });
     } catch (err) {
       setTotp("");
       setError(toUserError(err, "That authenticator code did not match."));

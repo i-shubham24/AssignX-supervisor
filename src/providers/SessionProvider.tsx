@@ -174,14 +174,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     () => ({
       operator,
       segment,
-      loading: env.demoMode ? false : liveState.loading,
+      // Demo: a stored segment waits for the seed, so a refresh never reads as signed out.
+      loading: env.demoMode ? demoSegment !== null && demoIdentity === null : liveState.loading,
       needsMfa: false,
       signIn,
       refreshSession: hydrateLive,
       verifyStepUp,
       signOut,
     }),
-    [operator, segment, liveState.loading, signIn, hydrateLive, verifyStepUp, signOut],
+    [operator, segment, demoSegment, demoIdentity, liveState.loading, signIn, hydrateLive, verifyStepUp, signOut],
   );
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;
 }

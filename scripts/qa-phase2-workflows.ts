@@ -716,6 +716,28 @@ async function runTests() {
     assert(db.readMyTraining("op-kabir").find((m) => m.id === "tm-3")?.done_by_me === true, "Supervisors can complete a training");
   }
 
+  console.log("\n11. Doer resumes and portfolios (ASK-QA-007):");
+  {
+    const pending = db.readResumeReviews("op-meera");
+    assert(pending.length >= 3 && pending.every((r) => r.status === "pending"), "QQD sees pending resume and portfolio submissions");
+    assert(pending.some((r) => r.file?.mime_type === "application/pdf") && pending.some((r) => r.file?.mime_type.startsWith("image/") && r.links.length === 2) && pending.some((r) => !r.file && r.links.length > 0), "Seed has a PDF, an image with links, and links only");
+    expectRejected(() => db.readResumeReviews("op-kabir"), "", "Supervisors cannot read resume reviews");
+    expectRejected(() => db.decideResumeReview("rr-1", "approved", "", "op-kabir"), "", "Supervisors cannot approve resumes");
+    expectRejected(() => db.decideResumeReview("rr-2", "changes", "short", "op-meera"), "what to change", "Asking for changes needs a note");
+    const auditBefore = db.read.audit("op-meera").length;
+    db.decideResumeReview("rr-1", "approved", "", "op-meera");
+    db.decideResumeReview("rr-2", "changes", "The image is cut off. Upload the full resume.", "op-meera");
+    const all = db.readResumeReviews("op-meera", "all");
+    assert(all.find((r) => r.id === "rr-1")?.status === "approved", "QQD can approve a resume");
+    const changed = all.find((r) => r.id === "rr-2");
+    assert(changed?.status === "changes" && Boolean(changed.note?.includes("cut off")), "Ask for changes keeps the note for the doer");
+    assert(!db.readResumeReviews("op-meera").some((r) => r.id === "rr-1" || r.id === "rr-2"), "Reviewed items leave the pending list");
+    expectRejected(() => db.decideResumeReview("rr-1", "changes", "Changed my mind about this", "op-meera"), "already reviewed", "A reviewed item cannot be decided twice");
+    assert(db.read.audit("op-meera").length >= auditBefore + 2, "Both decisions are in the audit log");
+    const { safeHttpsLink } = await import("../src/lib/safe-url");
+    assert(safeHttpsLink("https://github.com/x") !== null && safeHttpsLink("http://x.com") === null && safeHttpsLink("javascript:alert(1)") === null, "Only https portfolio links are clickable");
+  }
+
   console.log(`\n=================================================`);
   console.log(`QA Phase 2 Summary: ${passed} passed, ${failed} failed`);
   console.log(`=================================================\n`);

@@ -1,5 +1,6 @@
-import { Link, Navigate, Outlet, useRouteError } from "react-router-dom";
-import { Compass, ShieldOff } from "lucide-react";
+import { Link, Navigate, Outlet, useLocation, useRouteError } from "react-router-dom";
+import { Compass } from "lucide-react";
+import { internalPath } from "@/lib/safe-url";
 import { useSession } from "@/providers/session";
 import type { Segment } from "@/types/domain";
 import { Button } from "@/components/ui/button";
@@ -7,6 +8,7 @@ import { EmptyState } from "@/components/portal/kit";
 
 export function RequireSession() {
   const { operator, loading } = useSession();
+  const location = useLocation();
   if (loading) {
     return (
       <div className="flex min-h-dvh items-center justify-center bg-canvas p-8" aria-busy="true" aria-label="Checking session">
@@ -14,27 +16,20 @@ export function RequireSession() {
       </div>
     );
   }
-  if (!operator) return <Navigate to="/sign-in" replace />;
+  if (!operator) {
+    // Keep the requested page so sign-in can send the user back to it.
+    const here = `${location.pathname}${location.search}${location.hash}`;
+    const next = here !== "/" ? internalPath(here) : null;
+    return <Navigate to={next ? `/sign-in?next=${encodeURIComponent(next)}` : "/sign-in"} replace />;
+  }
   return <Outlet />;
 }
 
 /** UI guard only. The backend refuses the same calls for the wrong segment. */
 export function RequireSegment({ allow }: { allow: Segment[] }) {
   const { segment } = useSession();
-  if (!segment || !allow.includes(segment)) {
-    return (
-      <EmptyState
-        icon={<ShieldOff />}
-        title="Not available for your role"
-        body="This area belongs to another segment of the portal."
-        action={
-          <Button asChild size="sm">
-            <Link to="/">Back to overview</Link>
-          </Button>
-        }
-      />
-    );
-  }
+  // A page this role cannot see falls back to the role's home.
+  if (!segment || !allow.includes(segment)) return <Navigate to="/" replace />;
   return <Outlet />;
 }
 

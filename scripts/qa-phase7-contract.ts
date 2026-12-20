@@ -331,6 +331,9 @@ async function main() {
       ["fetchMyTraining", () => api.fetchMyTraining("op")],
       ["completeSupervisorTraining", () => api.completeSupervisorTraining("tm-3", "op")],
       ["assignSupervisorTraining", () => api.assignSupervisorTraining("tm-3", ["op-1"], "op")],
+      ["fetchResumeReviews", () => api.fetchResumeReviews("op")],
+      ["decideResumeReview", () => api.decideResumeReview("rr-1", "changes", "Upload the full resume", "op")],
+      ["fetchResumeFileUrl", () => api.fetchResumeFileUrl("rr-1")],
     ];
     for (const [name, run] of unplannedCalls) {
       seen.length = 0;

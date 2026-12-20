@@ -786,6 +786,24 @@ export interface Escalation {
   resolved_by: string | null;
 }
 
+/** A doer's resume file and portfolio links, waiting for QQD to approve. */
+export interface ResumeReview {
+  id: string;
+  doer_id: string;
+  doer_code: string;
+  full_name: string;
+  submitted_at: string;
+  /** PDF, JPG or PNG, 5 MB at most. Null when the doer sent links only. */
+  file: { id: string; name: string; mime_type: "application/pdf" | "image/jpeg" | "image/png"; size_bytes: number } | null;
+  /** Up to 3 portfolio links, as the doer typed them. Only https ones are clickable. */
+  links: string[];
+  status: "pending" | "approved" | "changes";
+  /** What the doer has to change. The doer sees it. */
+  note: string | null;
+  decided_at: string | null;
+  decided_by: string | null;
+}
+
 /** A chat message with abusive words. Sending is never blocked; QQD sees the log. */
 export interface LanguageFlag {
   id: string;

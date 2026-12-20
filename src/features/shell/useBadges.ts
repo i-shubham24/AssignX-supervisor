@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { EMPTY, useApplications, useDisbursements, useEscalations, useHeld, useRecheck, useProjects, useRefunds, useTickets, useVerification } from "@/api/hooks";
+import { EMPTY, useApplications, useDisbursements, useEscalations, useHeld, useRecheck, useProjects, useRefunds, useResumeReviews, useTickets, useVerification } from "@/api/hooks";
 import { useMe } from "@/providers/session";
 import type { BadgeKey } from "@/routes/nav";
 import { SLA, TICKET_STATUS } from "@/lib/config";
@@ -26,6 +26,7 @@ export function useBadges(): Partial<Record<BadgeKey, Badge>> {
   const applications = useApplications({ enabled: seg === "qqd" }).data ?? EMPTY;
   const escalations = useEscalations({ enabled: seg === "qqd" }).data ?? EMPTY;
   const recheck = useRecheck({ enabled: seg === "qqd" }).data ?? EMPTY;
+  const resumes = useResumeReviews({ enabled: seg === "qqd" }).data ?? EMPTY;
   // Re-evaluate on a clock so "late" turns red as time passes, not only on refetch.
   const now = useNow(30_000);
 
@@ -47,7 +48,7 @@ export function useBadges(): Partial<Record<BadgeKey, Badge>> {
       assignment: { count: assignment.length, urgent: assignment.some((p) => breached(p.paid_at, SLA.assignment.target, SLA.assignment.escalate)) },
       disbursement: { count: disbursements.filter((d) => d.lines.some((l) => l.status !== "paid" && l.status !== "withheld")).length, urgent: disbursements.some((d) => d.lines.some((l) => l.status === "failed")) },
       refunds: { count: refunds.filter((r) => r.status === "awaiting_execution").length, urgent: false },
-      verification: { count: verification.filter((v) => v.stage === "document_check" || v.stage === "awaiting_supervisor").length, urgent: false },
+      verification: { count: verification.filter((v) => v.stage === "document_check" || v.stage === "awaiting_supervisor").length + resumes.filter((r) => r.status === "pending").length, urgent: false },
       active: { count: mine.filter(isActive).length, urgent: mine.some((p) => p.flag_count > 0 && !p.flags.every((f) => f.resolved_at)) },
       sourcing: { count: sourcing.length, urgent: sourcing.some((p) => breached(p.supervisor_assigned_at, SLA.sourcing.target, SLA.sourcing.escalate)) },
       qc: { count: qc.length, urgent: qc.some((p) => breached(p.progress_updated_at, SLA.qc.target, SLA.qc.escalate)) },
@@ -58,5 +59,5 @@ export function useBadges(): Partial<Record<BadgeKey, Badge>> {
       quality: { count: escalations.filter((e) => e.status === "open").length + recheck.length, urgent: escalations.some((e) => e.status === "open" && e.call_requested) },
       tickets: { count: openTickets.length, urgent: openTickets.some((t) => t.priority === "critical" && !t.first_response_at) },
     };
-  }, [projects, held, tickets, verification, refunds, disbursements, applications, escalations, recheck, me.id, me.segment, now]);
+  }, [projects, held, tickets, verification, refunds, disbursements, applications, escalations, recheck, resumes, me.id, me.segment, now]);
 }

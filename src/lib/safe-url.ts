@@ -67,3 +67,14 @@ export function safeWorkspaceHref(raw: string | null | undefined): string | null
   const check = checkWorkspaceUrl(raw);
   return check.ok ? check.url : null;
 }
+
+/** Only a well formed https link is clickable. Everything else stays plain text. */
+export function safeHttpsLink(raw: string): string | null {
+  try {
+    const url = new URL(raw.trim());
+    if (url.protocol !== "https:" || url.username || url.password || !url.hostname.includes(".")) return null;
+    return url.toString();
+  } catch {
+    return null;
+  }
+}

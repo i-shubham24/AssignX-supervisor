@@ -10,6 +10,7 @@
  */
 import * as seed from "./seed";
 import type {
+  ResumeReview,
   ChangeRequest,
   ActivityEvent,
   Attachment,
@@ -110,6 +111,7 @@ const state = {
   fyPaid: new Map<string, Minor>(seed.doers.map((d, i) => [d.id, ((i * 7_919) % 9) * 4_000_00])),
   escalations: [] as Escalation[],
   languageFlags: [] as LanguageFlag[],
+  resumeReviews: clone(seed.resumeReviews),
 };
 
 /* Demo quality data: supervisor phones and status, one project the client sent back twice,
@@ -2543,4 +2545,28 @@ export function assignSupervisorTraining(moduleId: string, supervisorIds: string
     if (id === seed.DEMO_IDENTITY.supervisor) notify("supervisor", "New training for you", m.title, "/my-training", "info");
   }
   recordAudit(actorId, "supervisor_training_assigned", "training", m.id, null, valid.join(","));
+}
+
+/* Doer resumes and portfolios ---------------------------------------- */
+
+/** Resume files and portfolio links doers sent, for QQD. Pending first. */
+export function readResumeReviews(actorId: string, status: ResumeReview["status"] | "all" = "pending"): ResumeReview[] {
+  assertSegment(actorId, "qqd");
+  return clone(state.resumeReviews.filter((r) => status === "all" || r.status === status));
+}
+
+export function decideResumeReview(id: string, decision: "approved" | "changes", note: string, actorId: string): ResumeReview {
+  const op = assertSegment(actorId, "qqd");
+  const r = state.resumeReviews.find((x) => x.id === id);
+  if (!r) throw portalError("That submission was not found.");
+  if (r.status !== "pending") throw portalError("This submission was already reviewed.");
+  const clean = cleanText(note ?? "", 500).trim();
+  if (decision === "changes" && clean.length < 10) throw portalError("Tell the doer what to change.");
+  r.status = decision;
+  r.note = clean || null;
+  r.decided_at = nowIso();
+  r.decided_by = op.full_name;
+  log("progress", null, decision === "approved" ? `Approved resume and portfolio of ${r.doer_code}` : `Asked ${r.doer_code} to change their resume or portfolio: ${clean}`, op.full_name);
+  recordAudit(actorId, decision === "approved" ? "resume_approved" : "resume_changes_requested", "doer", r.doer_id, "pending", clean ? `${decision}: ${clean}` : decision);
+  return clone(r);
 }

@@ -140,6 +140,10 @@ export const useLanguageFlags = (o: Opts = {}) => {
   const actor = useActor();
   return useQuery({ queryKey: ["portal", "language-flags", actor], queryFn: () => api.fetchLanguageFlags(actor), ...LIVE, enabled: o.enabled ?? true });
 };
+export const useResumeReviews = (o: Opts = {}) => {
+  const actor = useActor();
+  return useQuery({ queryKey: ["portal", "resume-reviews", actor], queryFn: () => api.fetchResumeReviews(actor), ...LIVE, enabled: o.enabled ?? true });
+};
 export const useMyTraining = () => {
   const actor = useActor();
   return useQuery({ queryKey: ["portal", "my-training", actor], queryFn: () => api.fetchMyTraining(actor) });

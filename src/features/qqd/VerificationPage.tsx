@@ -12,6 +12,7 @@ import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { Select } from "@/components/ui/select";
 import { formatRelative } from "@/lib/datetime";
 import type { VerificationCase } from "@/types/domain";
+import { ResumeReviews } from "./ResumeReviews";
 
 const STAGE: Record<VerificationCase["stage"], { label: string; tone: React.ComponentProps<typeof Pill>["tone"] }> = {
   document_check: { label: "Document check", tone: "warning" },
@@ -32,7 +33,7 @@ export default function VerificationPage() {
   const rows = (data ?? []).filter((v) => stage === "all" || v.stage === "document_check" || v.stage === "awaiting_supervisor" || v.stage === "supervisor_call");
   return (
     <>
-      <PageHeader title="Doer checks" sub="Doer documents to check." />
+      <PageHeader title="Doer checks" sub="Doer documents, resumes and portfolio links to check." />
       <Segmented className="mb-4" aria-label="Filter" value={stage} onChange={setStage} options={[{ value: "open", label: "Open", count: (data ?? []).filter((v) => v.stage !== "verified" && v.stage !== "rejected").length }, { value: "all", label: "All", count: (data ?? []).length }]} />
       {isLoading ? (
         <div className="skeleton h-56 rounded-2xl" />
@@ -41,6 +42,7 @@ export default function VerificationPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{rows.map((v) => <VerificationCard key={v.id} v={v} />)}</div>
       )}
+      <ResumeReviews />
     </>
   );
 }

@@ -113,6 +113,9 @@ export const UNPLANNED = {
   fetchMyTraining: "ASK-QA-005-supervisor-training",
   completeSupervisorTraining: "ASK-QA-005-supervisor-training",
   assignSupervisorTraining: "ASK-QA-005-supervisor-training",
+  fetchResumeReviews: "ASK-QA-007-resume-review",
+  decideResumeReview: "ASK-QA-007-resume-review",
+  fetchResumeFileUrl: "ASK-QA-007-resume-review",
 } as const;
 
 export type UnplannedCall = keyof typeof UNPLANNED;
