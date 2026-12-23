@@ -1,4 +1,5 @@
-import { Flag, MessageSquareWarning } from "lucide-react";
+import { Flag, MessageSquareText, MessageSquareWarning } from "lucide-react";
+import { unreadIn, useInbox } from "@/api/hooks";
 import type { Project } from "@/types/domain";
 import { CategoryBadge, Code, UrgencyPill } from "@/components/portal/pills";
 import { openFlags } from "./queues";
@@ -8,6 +9,7 @@ import { Tip } from "@/components/ui/overlay";
 /** Code, title, category and urgency: the first column of every project queue. */
 export function ProjectCell({ p, showClient = false }: { p: Project; showClient?: boolean }) {
   const flags = openFlags(p).length;
+  const unread = unreadIn(useInbox().data, p.id);
   return (
     <div className="min-w-0">
       <div className="flex items-center gap-2">
@@ -19,6 +21,14 @@ export function ProjectCell({ p, showClient = false }: { p: Project; showClient?
             <span className="inline-flex h-[22px] items-center gap-1 rounded-md bg-danger-bg px-1.5 text-[11px] font-bold text-danger-ink">
               <Flag className="h-3 w-3" aria-hidden="true" />
               {p.flag_count}/3
+            </span>
+          </Tip>
+        ) : null}
+        {unread ? (
+          <Tip content={`${unread} unread message${unread === 1 ? "" : "s"}`}>
+            <span className="inline-flex h-[22px] items-center gap-1 rounded-md bg-primary-light px-1.5 text-[11px] font-bold text-primary-ink">
+              <MessageSquareText className="h-3 w-3" aria-hidden="true" />
+              {unread}
             </span>
           </Tip>
         ) : null}

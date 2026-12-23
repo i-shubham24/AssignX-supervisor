@@ -26,8 +26,11 @@ import type {
   Attachment,
   CategorySlug,
   Channel,
+  BulkModerationResult,
   HeldItem,
   HeldReason,
+  HeldStats,
+  Inbox,
   Message,
   MessagePage,
   MessageState,
@@ -36,6 +39,7 @@ import type {
   ProjectDoer,
   ProjectStatus,
   SenderRole,
+  ServerBlockReason,
 } from "@/types/domain";
 
 interface NestAttachment {
@@ -103,7 +107,10 @@ interface NestChatMeta {
   status: string;
   readOnly: boolean;
   canModerate: boolean;
-  channels: { client: { canRead: boolean; canSend: boolean }; internal: { canRead: boolean; canSend: boolean } };
+  channels: {
+    client: { canRead: boolean; canSend: boolean; blockedReason?: ServerBlockReason | null };
+    internal: { canRead: boolean; canSend: boolean; blockedReason?: ServerBlockReason | null };
+  };
   participants: Array<{ role: string; label: string | null; isYou?: boolean; doerCode?: string | null; userId?: string; name?: string | null }>;
 }
 
@@ -181,6 +188,7 @@ function mapNestMessage(m: NestMessage): Message {
     sender_role: m.sender.role,
     sender_label: senderLabel,
     sender_id: m.sender.userId ?? null,
+    ...(typeof m.sender.isOwn === "boolean" ? { is_own: m.sender.isOwn } : {}),
     discipline: m.sender.role === "expert" ? categoryFromExpertLabel(m.sender.label) : null,
     body: m.body,
     state: mapMessageState(m.status),
@@ -342,6 +350,10 @@ export async function fetchRestChatProject(projectId: string): Promise<Project> 
       client: !meta.readOnly && meta.channels.client.canSend,
       internal: !meta.readOnly && meta.channels.internal.canSend,
     },
+    chat_blocked_reason: {
+      client: meta.channels.client.blockedReason ?? null,
+      internal: meta.channels.internal.blockedReason ?? null,
+    },
   };
 }
 
@@ -371,14 +383,21 @@ async function uploadRestChatAttachment(projectId: string, file: File): Promise<
   return created.id;
 }
 
+/**
+ * Sends one message. Pass the same `clientMessageId` on every retry of the same message:
+ * the backend then returns the original instead of a duplicate. Strings in `attachments`
+ * are ids already uploaded; files are uploaded first.
+ */
 export async function sendRestMessage(
   projectId: string,
   channel: Channel,
   bodyText: string,
   attachments: Array<string | File> = [],
+  clientMessageId: string = newIdempotencyKey("msg"),
 ): Promise<Message> {
   const files = attachments.filter((a): a is File => typeof a !== "string");
-  const attachmentIds = await Promise.all(files.map((file) => uploadRestChatAttachment(projectId, file)));
+  const uploaded = await Promise.all(files.map((file) => uploadRestChatAttachment(projectId, file)));
+  const attachmentIds = [...attachments.filter((a): a is string => typeof a === "string"), ...uploaded];
 
   const path =
     channel === "internal"
@@ -388,7 +407,7 @@ export async function sendRestMessage(
   const created = await call<NestMessage>(POST(path), noopDemo, {
     body: {
       body: bodyText,
-      clientMessageId: newIdempotencyKey("msg"),
+      clientMessageId,
       ...(attachmentIds.length ? { attachmentIds } : {}),
     },
   });
@@ -424,6 +443,7 @@ export function mapRestHeldItem(item: NestHeldItem): HeldItem | null {
         status,
       },
       context: [],
+      ...(typeof item.waitingMinutes === "number" ? { waiting_minutes: item.waitingMinutes } : {}),
     };
   } catch {
     return null;
@@ -474,16 +494,56 @@ export async function moderateRestMessage(messageId: string, decision: "approve"
   );
 }
 
-export async function moderateRestMessagesBulk(
-  messageIds: string[],
-  decision: "approve" | "remove",
-): Promise<{ count: number }> {
-  const settled = await Promise.allSettled(messageIds.map((id) => moderateRestMessage(id, decision)));
-  const count = settled.filter((r) => r.status === "fulfilled").length;
-  if (count === 0 && messageIds.length > 0) {
-    throw portalError("Could not update the selected messages. Try again.");
+/** The backend's limit per bulk request (BULK_MODERATE_MAX). */
+export const BULK_MODERATE_MAX = 50;
+
+interface NestBulkResponse {
+  results?: Array<{ id: string; ok: boolean; error?: { status?: number; message?: string } }>;
+}
+
+/** Maps `{ results }` (one per id, in order) to a count and the per-id failures. */
+export function mapBulkResult(res: NestBulkResponse): BulkModerationResult {
+  const results = res.results ?? [];
+  return {
+    count: results.filter((r) => r.ok).length,
+    failed: results
+      .filter((r) => !r.ok)
+      .map((r) => ({
+        id: r.id,
+        message: r.error?.status === 409 ? "Already handled by someone else." : r.error?.message || "Could not update this message.",
+      })),
+  };
+}
+
+/** `POST /portal/messages/moderate`, in batches of 50. One failing id never stops the rest. */
+export async function moderateRestMessagesBulk(messageIds: string[], decision: "approve" | "remove"): Promise<BulkModerationResult> {
+  const total: BulkModerationResult = { count: 0, failed: [] };
+  for (let i = 0; i < messageIds.length; i += BULK_MODERATE_MAX) {
+    const ids = messageIds.slice(i, i + BULK_MODERATE_MAX);
+    const res = await call<NestBulkResponse>(POST("/api/portal/messages/moderate"), noopDemo, { body: { ids, action: decision } });
+    const part = mapBulkResult(res);
+    total.count += part.count;
+    total.failed.push(...part.failed);
   }
-  return { count };
+  if (total.count === 0 && messageIds.length > 0) {
+    throw portalError(total.failed[0]?.message ?? "Could not update the selected messages. Try again.");
+  }
+  return total;
+}
+
+/** `GET /portal/messages/held/stats`. */
+export async function fetchRestHeldStats(): Promise<HeldStats> {
+  const res = await call<Partial<HeldStats>>(GET("/api/portal/messages/held/stats"), noopDemo);
+  return {
+    count: res.count ?? 0,
+    oldestAgeSeconds: res.oldestAgeSeconds ?? null,
+    overdueCount: res.overdueCount ?? 0,
+    byReason: {
+      contact_details: res.byReason?.contact_details ?? 0,
+      identity_reveal: res.byReason?.identity_reveal ?? 0,
+      screening_unavailable: res.byReason?.screening_unavailable ?? 0,
+    },
+  };
 }
 
 export async function fetchRestNotifications(): Promise<PortalNotification[]> {
@@ -505,4 +565,42 @@ export async function markRestNotificationRead(id: string | "all"): Promise<void
       ? "/api/notifications/read-all"
       : `/api/notifications/${encodeURIComponent(id)}/read`;
   await call<unknown>(PATCH(path), noopDemo);
+}
+
+interface NestInboxResponse {
+  items?: Array<{
+    projectId: string;
+    projectCode: string;
+    title: string | null;
+    channel: Channel;
+    last: { preview: string; createdAt: string; senderLabel?: string | null; isOwn?: boolean } | null;
+    unreadCount: number;
+  }>;
+  totalUnread?: number;
+}
+
+/** Maps `GET /chat/inbox`. */
+export function mapInbox(res: NestInboxResponse): Inbox {
+  const items = (res.items ?? []).map((i) => ({
+    projectId: i.projectId,
+    projectCode: i.projectCode,
+    title: i.title,
+    channel: i.channel,
+    unreadCount: i.unreadCount ?? 0,
+    lastPreview: i.last?.preview ?? null,
+    lastAt: i.last?.createdAt ?? null,
+    lastSender: i.last ? (i.last.isOwn ? "You" : (i.last.senderLabel ?? null)) : null,
+  }));
+  return { items, totalUnread: res.totalUnread ?? items.reduce((n, i) => n + i.unreadCount, 0) };
+}
+
+export async function fetchRestInbox(): Promise<Inbox> {
+  return mapInbox(await call<NestInboxResponse>(GET("/api/chat/inbox"), noopDemo));
+}
+
+/** Moves the viewer's read marker in one thread forward (never back). */
+export async function markRestThreadRead(projectId: string, channel: Channel, lastReadMessageId: string): Promise<void> {
+  await call<unknown>(POST(`/api/projects/${encodeURIComponent(projectId)}/chat/read`), noopDemo, {
+    body: { channel, lastReadMessageId },
+  });
 }

@@ -3,9 +3,12 @@ import { findBadWords } from "@/lib/bad-words";
 import { Check, Eye, EyeOff, Lock, Paperclip, SendHorizontal, ShieldAlert, Trash2, WifiOff } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Channel, Message, Project } from "@/types/domain";
-import { EMPTY, useAction, useMessagePages, useTickets } from "@/api/hooks";
+import { EMPTY, keys, useAction, useMessagePages, useTickets } from "@/api/hooks";
+import { useQueryClient } from "@tanstack/react-query";
+import { readTarget } from "@/lib/read-target";
 import { flattenMessagePages } from "@/api/message-pages";
 import * as api from "@/api/portal";
+import { createSendIds } from "@/lib/send-ids";
 import { useMe } from "@/providers/session";
 import { CATEGORIES, chatPostBlockReason, CLIENT_LABEL, HELD_REASON_LABEL, MESSAGE_MAX, SLA } from "@/lib/config";
 import { formatDateTime, formatTime } from "@/lib/datetime";
@@ -27,6 +30,8 @@ const VIRTUAL_OVERSCAN = 18;
 
 interface QueuedMessage {
   id: string;
+  /** Kept from the first attempt, so a resend can never duplicate the message. */
+  clientMessageId: string;
   body: string;
   files: File[];
   queuedAt: string;
@@ -64,34 +69,41 @@ export function ChatThread({ project, channel, className }: { project: Project; 
   const [vRange, setVRange] = useState({ start: 0, end: 80 });
 
   const readOnly = project.status === "completed" || project.status === "cancelled";
-  // PRD 13.1 & 4.3 posting rules; external server flags may only tighten, never loosen.
+  // PRD 13.1 & 4.3 posting rules: the server decides in live mode; local rules cover demo data.
   const blockedReason = chatPostBlockReason(project, channel, me, tickets.data ?? EMPTY);
 
-  const enqueueOffline = useCallback((body: string, pendingFiles: File[]) => {
+  // One id per message the operator wrote: a retry of the same text after a failure or a
+  // timeout reuses it, so the backend returns the original instead of a second copy.
+  const [sendIds] = useState(() => createSendIds());
+
+  const enqueueOffline = useCallback((body: string, pendingFiles: File[], clientMessageId: string) => {
+    sendIds.clear();
     setOfflineQueue((q) => [
       ...q,
-      { id: `off-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, body, files: pendingFiles, queuedAt: new Date().toISOString() },
+      { id: `off-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, clientMessageId, body, files: pendingFiles, queuedAt: new Date().toISOString() },
     ]);
     setDraft("");
     setFiles([]);
     toast.info("Offline. Message queued and will send in order on reconnect.");
-  }, []);
+  }, [sendIds]);
 
   const send = useAction(
     async (body: string) => {
       const wait = sendLimiter.take();
       if (wait) throw new Error(`PORTAL: You are sending too fast. Wait ${Math.ceil(wait / 1000)} seconds.`);
       for (const f of files) rememberSessionFile(cleanText(f.name, 200), f);
+      const clientMessageId = sendIds.idFor(body);
       if (typeof navigator !== "undefined" && !navigator.onLine) {
-        enqueueOffline(body, files);
+        enqueueOffline(body, files, clientMessageId);
         return { queuedOffline: true as const };
       }
       try {
-        await api.sendMessage(project.id, channel, body, me.id, files);
+        await api.sendMessage(project.id, channel, body, me.id, files, clientMessageId);
+        sendIds.clear();
         return { queuedOffline: false as const };
       } catch (err) {
         if (typeof navigator !== "undefined" && !navigator.onLine) {
-          enqueueOffline(body, files);
+          enqueueOffline(body, files, clientMessageId);
           return { queuedOffline: true as const };
         }
         throw err;
@@ -118,7 +130,7 @@ export function ChatThread({ project, channel, className }: { project: Project; 
     try {
       const copy = [...offlineQueue];
       for (const item of copy) {
-        await api.sendMessage(project.id, channel, item.body, me.id, item.files);
+        await api.sendMessage(project.id, channel, item.body, me.id, item.files, item.clientMessageId);
         setOfflineQueue((prev) => prev.filter((x) => x.id !== item.id));
       }
       void refetch();
@@ -149,6 +161,31 @@ export function ChatThread({ project, channel, className }: { project: Project; 
   const virtualized = messages.length > VIRTUALIZE_THRESHOLD;
   const firstId = messages[0]?.id;
   const lastId = messages[messages.length - 1]?.id;
+
+  // Read up to the newest message from someone else, a second after it is on screen with
+  // the tab visible. The server marker only moves forward, so a repeat is harmless.
+  const queryClient = useQueryClient();
+  const target = readTarget(messages, me.id)?.id ?? null;
+  const marked = useRef<string | null>(null);
+  const [pageVisible, setPageVisible] = useState(() => typeof document === "undefined" || document.visibilityState === "visible");
+  useEffect(() => {
+    const update = () => setPageVisible(document.visibilityState === "visible");
+    document.addEventListener("visibilitychange", update);
+    return () => document.removeEventListener("visibilitychange", update);
+  }, []);
+  useEffect(() => {
+    if (!target || !pageVisible || marked.current === target) return;
+    const timer = window.setTimeout(() => {
+      marked.current = target;
+      api
+        .markThreadRead(project.id, channel, target)
+        .then(() => queryClient.invalidateQueries({ queryKey: keys.inbox }))
+        .catch(() => {
+          marked.current = null;
+        });
+    }, 1000);
+    return () => window.clearTimeout(timer);
+  }, [target, pageVisible, project.id, channel, queryClient]);
 
   /** SP-22: fetch the next older page from the server with the backend's cursor. */
   const loadEarlier = useCallback(() => {
