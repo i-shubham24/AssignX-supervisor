@@ -2,7 +2,7 @@
 
 Short list of what the portal needs that no ticket in `documentation/backend-audit/backend-tickets.md` covers yet, or covers differently. Each ask names the ticket it belongs to. The portal sends exactly the ticket shapes today (`src/api/contract.ts`); every call below fails as "not connected yet" in live mode and sends no request until the ask is settled.
 
-Last updated 2026-12-20.
+Last updated 2026-12-24 (checked against `assignX-backend` main at 78eb657).
 
 ## Money and security
 
@@ -30,7 +30,7 @@ Last updated 2026-12-20.
 | ASK-PRT-009-report-delete | PRT-008, PRT-009 | Deleting a quality report before delivery (deliverables have a delete route; reports do not). |
 | ASK-PRT-005-answers | PRT-005 | Confirm `answers` may be an empty list: the portal does not edit redacted answers yet. |
 | ASK-SUP-003-expedite | SUP-003 | Expediting a project from a complaint ticket. |
-| ASK-CH-held-status | CH (chat) | Add `status` to the project in `GET /portal/messages/held`. The portal now copes without it (status shows as unknown). |
+| ASK-CH-held-status | CH (chat) | Add `status` to the project in `GET /portal/messages/held`. The portal now copes without it (status shows as unknown). Main (78eb657) still selects `{ id, projectCode, title, category }` only. |
 
 ## People, training, audit
 
@@ -45,7 +45,7 @@ Last updated 2026-12-20.
 | ASK-PRT-001-duty | PRT-001 | An on-duty toggle for staff. |
 | ASK-AX-005-conduct | AX-005, DO-011 | Warnings and suspensions from QQD. DO-011 covers level changes only, which the portal now sends. |
 | ASK-FND-005-portal-audit | FND-005 | Reading the audit log, the activity feed and a project's history from the portal. |
-| ASK-NT-006-staff | NT-006 | `GET/PUT /users/me/notification-preferences` is client only today. Staff need it with `{ email, whatsapp, push }`. In-app stays on and is not sent. |
+| ASK-NT-006-staff | NT-006 | `GET/PUT /users/me/notification-preferences` is client only today. Staff need it with `{ email, whatsapp, push }`. In-app stays on and is not sent. Main (78eb657): `@Roles(CLIENT)`, so staff get 403, and the body is `{ milestoneNotify, supervisorMessageNotify, paymentInvoiceNotify, weeklyDigestNotify, notifyEmail, notifyPush, whatsappOptIn }` on the client profile. The portal turns the 403 into "not connected yet" on the settings page. |
 
 ## Quality oversight (client requests, 2026-12-20)
 
@@ -61,6 +61,29 @@ These work fully in demo mode. In live mode each call fails as "not connected ye
 | ASK-QA-005-supervisor-training | PRT-016 | Supervisor-audience training: `PUT /portal/training/:id/assignees { supervisorIds }` (QQD), `GET /portal/training/mine` (supervisor: published modules for supervisors or both, with `assignedToMe` and `doneByMe`), and `POST /portal/training/:id/complete` (supervisor). |
 | ASK-QA-006-supervisor-reviews | PRT (ratings) | Doers' reviews of the supervisor after a project (`stars`, `note`) on the project detail and in ASK-QA-001. The doer side lives in Dolancer. |
 | ASK-QA-007-resume-review | DOER (onboarding) | Doers send a resume (PDF, JPG or PNG, 5 MB max, type checked by content and virus scanned) and/or up to 3 https portfolio links after the ID step. `GET /portal/doers/resume-reviews?status=pending` returns `{ id, doerId, doerCode, fullName, submittedAt, file: { id, name, mimeType, sizeBytes } \| null, links, status }` (QQD only). `POST /portal/doers/:id/resume-review { decision: "approved" \| "changes", note }`, note required for `changes` and shown to the doer (QQD, audited). `GET /portal/doers/resume-reviews/:id/file-url` returns a short-lived signed https URL; the portal opens it in a new tab and never embeds it. |
+
+## assignX-backend main check (2026-12-24, commit 78eb657)
+
+What the portal uses on main today, all under `/api/v1` with `Authorization: Bearer`:
+
+- Auth: `POST /auth/request-code { email, purpose: "LOGIN" }`, `POST /auth/verify-code { email, code, purpose }`, `POST /auth/2fa/validate { email, code, tempToken }`, `GET /auth/me`, `POST /auth/refresh { refreshToken }`, `POST /auth/logout { refreshToken }`. The portal no longer sends an empty refresh or logout body (main answers 400 to that).
+- Chat: `GET /projects/:id/chat`, `GET /projects/:id/messages` and `/internal-messages` (`?limit=` 1 to 100, `&before=<nextCursor>`), `POST` to both with `{ body, clientMessageId, attachmentIds? }`, `POST /projects/:id/chat/attachments` (multipart `file`), attachment `downloadPath`, `GET /chat/inbox`, `POST /projects/:id/chat/read { channel, lastReadMessageId }`.
+- Moderation: `GET /portal/messages/held?limit=100`, `POST /portal/messages/:id/moderate { action }`, and the bulk `POST /portal/messages/moderate { action, ids }` (50 ids per call; the portal splits larger selections).
+- Notifications: `GET /notifications`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all`.
+- Socket.IO `/chat` with `auth: { token }`: `chat:join`, `chat:leave`; listens to `message:new`, `message:updated`, `message:removed`, `moderation:held`, `moderation:resolved`, `moderation:overdue`, `project:updated` (`{ projectId }`), `notification:new`, `chat:read`, `chat:error`.
+
+Every `/portal/*` route in `src/api/contract.ts` other than the moderation routes above is missing on main and answers `404 Cannot <METHOD> /api/v1/portal/...`. The portal shows those screens as "not connected yet" and stops polling them. Until PRT-001 lands, the project lists are filled from `GET /chat/inbox` as chat-only projects (supervisor: assigned projects; QQD: pre-payment projects; Support: none), with real unread counts.
+
+| Ask | Ticket | What the portal needs (and what main does now) |
+| --- | --- | --- |
+| ASK-AUTH-otp-2fa | AUTH | `POST /auth/verify-code` issues tokens even when the account has two-factor on, so the portal's authenticator step never runs for email-code sign-in. Staff accounts need the same `{ requires2FA, tempToken }` challenge that `/auth/login` returns. |
+| ASK-AUTH-surface | AUTH | `verify-code` has no surface or expected-role check, so a client or doer email gets a full session from the staff sign-in page. The portal refuses it on screen, but the session exists. Proposed: optional `expectedRoles: ["QQD", "SUPERVISOR", "SUPPORT"]` on `request-code` and `verify-code`, refused before tokens are issued. |
+| ASK-AUTH-cookie | AUTH, NFR-011 | Main is Bearer only: refresh and logout read the refresh token from the body, and no cookie is set. The portal keeps the access token in memory and the refresh token in sessionStorage until httpOnly cookies exist. |
+| ASK-PRT-001-me | PRT-001 | `GET /portal/me` is missing (404); the portal falls back to `GET /auth/me`, which has no `categories`, `onDuty`, `isLead` or active project count. |
+| ASK-PRT-001-queues | PRT-001 | `GET /portal/queues/:queue` is missing. The portal lists projects from the chat inbox meanwhile, so every row is chat-only (no quote, deadline, doers or actions). Support has no project list at all. |
+| ASK-SUB-001-config | SUB-001 | `GET /config/categories` is missing (404); the portal uses its built-in category list. |
+| ASK-CH-held-paging | CH (chat) | `GET /portal/messages/held` returns `total` but no cursor or offset; the portal reads the oldest 100 (the maximum). A queue longer than 100 needs `before` or `page`. |
+| ASK-NT-seed-staff | NT | `notifications.service` creates sample client notifications (links such as `/work`) for any account that has none, staff included. The portal hides links that are not portal pages, but staff still see the sample text. Seed only in demo data, never for staff. |
 
 ## Contract differences to agree
 

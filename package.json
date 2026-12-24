@@ -26,6 +26,7 @@
     "test:security": "node scripts/run-ts.mjs scripts/qa-phase5-security-matrix.ts",
     "test:middleware": "node scripts/qa-phase6-middleware-contract.mjs",
     "test:contract": "node scripts/run-ts.mjs scripts/qa-phase7-contract.ts",
+    "test:live": "node scripts/live-api-smoke.mjs",
     "audit": "npm audit --omit=dev --audit-level=moderate",
     "verify": "npm run typecheck && npm run lint && npm run check:secrets && npm run check:copy && npm run check:security && npm run test:routes && npm run test:workflows && npm run test:responsive && npm run test:security && npm run test:middleware && npm run test:contract && npm run build:demo && npm run check:dist && npm run check:rest-build"
   },

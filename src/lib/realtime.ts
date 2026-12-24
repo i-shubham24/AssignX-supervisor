@@ -14,7 +14,8 @@ import { markRemovedInPages, upsertMessageInPages, type MessagePages } from "@/a
  * - Connects to `${env.socketOrigin}/chat` with JWT auth `{ token }` and credentials.
  * - Joins per-project staff rooms with `chat:join` `{ projectId }` and leaves with `chat:leave`.
  * - Listens to `message:new`, `message:updated`, `message:removed`, `moderation:held`,
- *   `moderation:resolved`, plus forward-compatible `queue:changed` and `project:updated`.
+ *   `moderation:resolved`, `moderation:overdue`, `project:updated`, `notification:new` and
+ *   `chat:read`, plus forward-compatible `queue:changed`.
  */
 
 interface ChatEventPayload {
@@ -75,7 +76,14 @@ function invalidateChatEvent(qc: QueryClient, payload: ChatEventPayload | undefi
   void qc.invalidateQueries({ queryKey: ["portal", "projects"] });
 }
 
-function attachSocketListeners(socket: Socket): void {
+/** The socket surface the listeners need; a test can pass a stand-in. */
+type SocketLike = Pick<Socket, "on" | "emit" | "connect">;
+
+/**
+ * Wires the gateway's events to the query cache. Exported for the contract test, which drives
+ * it with a stand-in socket; the app passes the shared socket and its attached query client.
+ */
+export function attachSocketListeners(socket: SocketLike, client: () => QueryClient | null = () => attachedClient): void {
   // The gateway emits `chat:error` 401 and drops the socket when the access token is bad or
   // expired. Socket.IO does not reconnect after a server-side drop, so refresh once and retry.
   let refreshing = false;
@@ -84,7 +92,7 @@ function attachSocketListeners(socket: Socket): void {
     refreshing = true;
     void refreshRestSession()
       .then((ok) => {
-        if (ok && sharedSocket === socket) socket.connect();
+        if (ok && (sharedSocket as SocketLike | null) === socket) socket.connect();
       })
       .finally(() => {
         refreshing = false;
@@ -99,38 +107,65 @@ function attachSocketListeners(socket: Socket): void {
 
   for (const event of ["message:new", "message:updated", "message:removed"] as const) {
     socket.on(event, (payload: ChatEventPayload) => {
-      if (!attachedClient) return;
-      invalidateChatEvent(attachedClient, payload, false, applyChatEvent(attachedClient, event, payload));
+      const qc = client();
+      if (!qc) return;
+      invalidateChatEvent(qc, payload, false, applyChatEvent(qc, event, payload));
     });
   }
 
   socket.on("moderation:held", (payload: ChatEventPayload) => {
-    if (attachedClient) invalidateChatEvent(attachedClient, payload, true);
+    const qc = client();
+    if (qc) invalidateChatEvent(qc, payload, true);
   });
 
   socket.on("moderation:resolved", (payload: ChatEventPayload) => {
-    if (attachedClient) invalidateChatEvent(attachedClient, payload, true);
+    const qc = client();
+    if (qc) invalidateChatEvent(qc, payload, true);
   });
 
   socket.on("queue:changed", (payload: ChatEventPayload) => {
-    if (!attachedClient) return;
-    void attachedClient.invalidateQueries({ queryKey: ["portal", "projects"] });
+    const qc = client();
+    if (!qc) return;
+    void qc.invalidateQueries({ queryKey: ["portal", "projects"] });
     if (payload?.projectId) {
-      void attachedClient.invalidateQueries({ queryKey: ["portal", "project", payload.projectId] });
+      void qc.invalidateQueries({ queryKey: ["portal", "project", payload.projectId] });
     }
     if (payload?.queue === "disbursement") {
-      void attachedClient.invalidateQueries({ queryKey: ["portal", "disbursements"] });
+      void qc.invalidateQueries({ queryKey: ["portal", "disbursements"] });
     }
-    void attachedClient.invalidateQueries({ queryKey: ["portal", "activity"] });
+    void qc.invalidateQueries({ queryKey: ["portal", "activity"] });
   });
 
   socket.on("project:updated", (payload: ChatEventPayload) => {
-    if (!attachedClient) return;
-    void attachedClient.invalidateQueries({ queryKey: ["portal", "projects"] });
-    if (payload?.id) {
-      void attachedClient.invalidateQueries({ queryKey: ["portal", "project", payload.id] });
-      void attachedClient.invalidateQueries({ queryKey: ["portal", "history", payload.id] });
+    const qc = client();
+    if (!qc) return;
+    void qc.invalidateQueries({ queryKey: ["portal", "projects"] });
+    // chat-lifecycle.service sends `{ projectId, projectCode, status, readOnly }`.
+    const id = payload?.projectId ?? payload?.id;
+    if (id) {
+      void qc.invalidateQueries({ queryKey: ["portal", "project", id] });
+      void qc.invalidateQueries({ queryKey: ["portal", "history", id] });
     }
+  });
+
+  // CH-010: a chat notification was created or its count changed for this user.
+  socket.on("notification:new", () => {
+    const qc = client();
+    if (qc) void qc.invalidateQueries({ queryKey: ["portal", "notifications"] });
+  });
+
+  // CH-003: held messages passed the 15- or 30-minute SLA (an alert notification comes with it).
+  socket.on("moderation:overdue", () => {
+    const qc = client();
+    if (!qc) return;
+    void qc.invalidateQueries({ queryKey: ["portal", "held"] });
+    void qc.invalidateQueries({ queryKey: ["portal", "notifications"] });
+  });
+
+  // CH-004: this user's unread count changed on another device or tab.
+  socket.on("chat:read", () => {
+    const qc = client();
+    if (qc) void qc.invalidateQueries({ queryKey: ["portal", "projects"] });
   });
 }
 

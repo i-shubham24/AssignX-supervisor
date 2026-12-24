@@ -153,11 +153,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     const headers = buildPortalHeaders(undefined, false, "POST");
     clearRestTokens();
     setLiveState({ operator: null, segment: null, loading: false });
+    // `POST /auth/logout` revokes the refresh token named in the body (RefreshTokenDto); without
+    // one the backend answers 400, so there is nothing to revoke and nothing to send.
+    if (!refreshToken) return;
     void fetch(resolvePortalUrl("/api/auth/logout"), {
       method: "POST",
       headers,
       credentials: "include",
-      body: JSON.stringify(refreshToken ? { refreshToken } : {}),
+      body: JSON.stringify({ refreshToken }),
     }).catch(() => undefined);
   }, [queryClient]);
 

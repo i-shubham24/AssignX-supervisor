@@ -32,7 +32,7 @@ import type {
 } from "@/types/domain";
 import { call, POST } from "./client";
 import { env } from "@/lib/env";
-import { notConnectedError, portalError } from "@/lib/user-error";
+import { getErrorStatus, isNotConnected, notConnectedError, portalError } from "@/lib/user-error";
 import { CATEGORY_SLUGS } from "@/lib/config";
 import { revenueSplit } from "@/lib/margin";
 import type { Minor } from "@/lib/money";
@@ -62,14 +62,29 @@ export const fetchProjects = async (actor: string, segment?: Segment | null): Pr
   if (!live()) return demoCall((db) => db.read.projects(actor), 220);
   const queues: readonly string[] = segment ? c.PROJECT_QUEUES[segment] : [];
   if (!queues.length) throw notConnectedError();
-  const settled = await Promise.allSettled(queues.map((q) => sendTicket(c.queueRequest(q))));
+  // `GET /chat/inbox` (CH-004) is on the backend today: it carries unread counts, and it stands
+  // in for the queues (as chat-only projects) until PRT-001 is connected.
+  const [settled, inbox] = await Promise.all([
+    Promise.allSettled(queues.map((q) => sendTicket(c.queueRequest(q)))),
+    restAdapter.fetchRestInbox().then(
+      (items) => ({ ok: true as const, items }),
+      (error: unknown) => ({ ok: false as const, error }),
+    ),
+  ]);
   const ok = settled.filter((r): r is PromiseFulfilledResult<unknown> => r.status === "fulfilled");
   if (!ok.length) {
+    const allMissing = settled.every((r) => r.status === "rejected" && isNotConnected(r.reason));
+    if (allMissing && inbox.ok) return restAdapter.mapInboxProjects(inbox.items, { supervisorId: segment === "supervisor" ? actor : null });
     const first = settled[0];
     throw first && first.status === "rejected" ? first.reason : notConnectedError();
   }
+  const unread = inbox.ok ? restAdapter.inboxUnread(inbox.items) : new Map<string, { client: number; internal: number }>();
   const byId = new Map<string, Project>();
-  for (const r of ok) for (const p of c.mapRows(c.itemsOf(r.value), c.mapQueueRow)) byId.set(p.id, p);
+  for (const r of ok)
+    for (const p of c.mapRows(c.itemsOf(r.value), c.mapQueueRow)) {
+      const counts = unread.get(p.id);
+      byId.set(p.id, counts ? { ...p, unread_client: counts.client, unread_internal: counts.internal } : p);
+    }
   return [...byId.values()];
 };
 
@@ -79,7 +94,7 @@ export const fetchProject = (id: string, actor: string) =>
 
 /** SP-22: one page of chat history, newest first; pass the previous `nextCursor` as `before`. */
 export const fetchMessagePage = (projectId: string, channel: Channel, before: string | null = null, limit = CHAT_PAGE_SIZE) =>
-  live() ? restAdapter.fetchRestMessagePage(projectId, channel, before, limit) : demoCall((db) => db.read.messagePage(projectId, channel, before, limit), 140);
+  live() ? restAdapter.fetchRestMessagePage(projectId, channel, before, limit, { markRead: true }) : demoCall((db) => db.read.messagePage(projectId, channel, before, limit), 140);
 export const fetchHeld = () => (live() ? restAdapter.fetchRestHeld() : demoCall((db) => db.read.held()));
 export const fetchDoers = async () =>
   live() ? c.mapRows(c.itemsOf(await sendTicket(c.doersRequest())), c.mapDoerRow) : demoCall((db) => db.read.doers());
@@ -445,12 +460,20 @@ export const escalateToSupport = (projectId: string, input: Parameters<typeof db
     : demoCall((db) => db.escalateToSupport(projectId, input, actor));
 export const reassignSupervisor = (projectId: string, supervisorId: string, reason: string, actor: string) =>
   live() ? sendTicket(c.reassignSupervisorRequest(projectId, supervisorId, reason)) : demoCall((db) => db.reassignSupervisor(projectId, supervisorId, reason, actor));
+/**
+ * NT-006 lives under `/users/me`, which the backend opens to the CLIENT role only, so staff get
+ * 403 there today. That is "not connected yet" for the portal (ASK-NT-006-staff), not an error.
+ */
+const staffRoleMissing = <T>(p: Promise<T>): Promise<T> =>
+  p.catch((err: unknown) => {
+    throw getErrorStatus(err) === 403 ? notConnectedError() : err;
+  });
 export const fetchPreferences = async (actor: string) =>
-  live() ? c.mapPreferences(await sendTicket(c.preferencesReadRequest())) : demoCall((db) => db.readPreferences(actor), 120);
+  live() ? c.mapPreferences(await staffRoleMissing(sendTicket(c.preferencesReadRequest()))) : demoCall((db) => db.readPreferences(actor), 120);
 export const savePreferences = (actor: string, prefs: Parameters<typeof dbTypes.savePreferences>[1]) => {
   if (!live()) return demoCall((db) => db.savePreferences(actor, prefs));
   if (!prefs.notify_in_app) return Promise.reject(portalError("In-app notifications cannot be turned off."));
-  return sendTicket(c.preferencesSaveRequest(prefs));
+  return staffRoleMissing(sendTicket(c.preferencesSaveRequest(prefs)));
 };
 export const setOnDuty = (operatorId: string, onDuty: boolean) =>
   live() ? unplanned("setOnDuty") : demoCall((db) => db.setOnDuty(operatorId, onDuty), 100);

@@ -106,6 +106,12 @@ let inflightRefresh: Promise<boolean> | null = null;
 export async function refreshRestSession(): Promise<boolean> {
   if (inflightRefresh) return inflightRefresh;
   const refreshToken = getRestRefreshToken();
+  // assignX-backend `POST /auth/refresh` takes the token in the body only (RefreshTokenDto, no
+  // cookie), so without a stored refresh token there is nothing to send: an empty body is a 400.
+  if (!refreshToken) {
+    clearRestTokens();
+    return false;
+  }
 
   inflightRefresh = (async () => {
     try {
@@ -114,7 +120,7 @@ export async function refreshRestSession(): Promise<boolean> {
         headers: buildPortalHeaders(undefined, false, "POST"),
         credentials: "include",
         signal: requestTimeoutSignal(12_000),
-        body: refreshToken ? JSON.stringify({ refreshToken }) : JSON.stringify({}),
+        body: JSON.stringify({ refreshToken }),
       });
       if (!res.ok) {
         clearRestTokens();

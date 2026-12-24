@@ -20,8 +20,9 @@ import {
 } from "./client";
 import { normalizeCategorySlug } from "@/lib/rest-auth";
 import { PROJECT_STATUSES } from "@/lib/config";
-import { portalError } from "@/lib/user-error";
+import { isNotConnected, portalError } from "@/lib/user-error";
 import { CHAT_PAGE_SIZE } from "./message-pages";
+import { blankProject } from "./contract";
 import type {
   Attachment,
   CategorySlug,
@@ -204,16 +205,124 @@ export async function fetchRestMessagePage(
   channel: Channel,
   before?: string | null,
   limit = CHAT_PAGE_SIZE,
+  opts: { markRead?: boolean } = {},
 ): Promise<MessagePage> {
   const path =
     channel === "internal"
       ? `/api/projects/${encodeURIComponent(projectId)}/internal-messages`
       : `/api/projects/${encodeURIComponent(projectId)}/messages`;
-  const query = `?limit=${limit}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
+  // ListMessagesQueryDto: limit 1..100, before must be a message id (UUID).
+  const safeLimit = Math.min(Math.max(1, Math.trunc(limit) || CHAT_PAGE_SIZE), HISTORY_MAX_PAGE_SIZE);
+  const query = `?limit=${safeLimit}${before ? `&before=${encodeURIComponent(before)}` : ""}`;
   const res = await call<NestMessagesResponse>(GET(path + query), noopDemo);
   const messages = (res.messages ?? []).map(mapNestMessage);
   const hasMore = Boolean(res.hasMore && res.nextCursor);
+  // CH-004: the newest page is on screen, so move the private read marker forward.
+  if (opts.markRead && !before) {
+    const newest = messages[messages.length - 1];
+    if (newest) void markRestThreadRead(newest.project_id || projectId, channel, newest.id).catch(() => undefined);
+  }
   return { messages, hasMore, nextCursor: hasMore ? (res.nextCursor ?? null) : null };
+}
+
+/** Backend `HISTORY_MAX_PAGE_SIZE` (chat.constants.ts): history and held queue pages cap at 100. */
+export const HISTORY_MAX_PAGE_SIZE = 100;
+/** Backend `BULK_MODERATE_MAX` (chat.constants.ts): one bulk moderation call takes at most 50 ids. */
+export const BULK_MODERATE_MAX = 50;
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * `POST /projects/:id/chat/read` (CH-004, MarkReadDto `{ channel, lastReadMessageId }`, 204).
+ * Read markers are private to the reader; nobody else sees a receipt.
+ */
+const lastMarkedRead = new Map<string, string>();
+
+export async function markRestThreadRead(projectId: string, channel: Channel, lastReadMessageId: string): Promise<void> {
+  if (!UUID_RE.test(lastReadMessageId)) return;
+  // A refetch of an unchanged thread sends nothing (the backend answers every call with a
+  // `chat:read` event, which would refresh the queues again).
+  const key = `${projectId}:${channel}`;
+  if (lastMarkedRead.get(key) === lastReadMessageId) return;
+  lastMarkedRead.set(key, lastReadMessageId);
+  try {
+    await call<void>(POST(`/api/projects/${encodeURIComponent(projectId)}/chat/read`), noopDemo, {
+      body: { channel, lastReadMessageId },
+    });
+  } catch (err) {
+    lastMarkedRead.delete(key);
+    throw err;
+  }
+}
+
+/** One row of `GET /chat/inbox` (chat-inbox.service.ts InboxItem). */
+export interface NestInboxItem {
+  projectId: string;
+  projectCode: string;
+  title: string | null;
+  category: string;
+  status: string;
+  channel: Channel;
+  last: { id: string; kind: "message" | "system"; senderLabel: string | null; isOwn: boolean; preview: string; createdAt: string } | null;
+  unreadCount: number;
+  updatedAt: string;
+}
+
+export async function fetchRestInbox(): Promise<NestInboxItem[]> {
+  const res = await call<{ items?: NestInboxItem[]; totalUnread?: number }>(GET("/api/chat/inbox"), noopDemo);
+  return Array.isArray(res?.items) ? res.items : [];
+}
+
+/** Unread counts per project from the inbox rows (client and internal threads). */
+export function inboxUnread(items: NestInboxItem[]): Map<string, { client: number; internal: number }> {
+  const out = new Map<string, { client: number; internal: number }>();
+  for (const it of items) {
+    if (!it?.projectId) continue;
+    const row = out.get(it.projectId) ?? { client: 0, internal: 0 };
+    const n = typeof it.unreadCount === "number" && it.unreadCount > 0 ? it.unreadCount : 0;
+    if (it.channel === "internal") row.internal += n;
+    else row.client += n;
+    out.set(it.projectId, row);
+  }
+  return out;
+}
+
+/**
+ * Builds chat-only projects from the inbox while the project queues (PRT-001) are not on the
+ * backend. The inbox scope is the backend's: a supervisor's assigned projects (both threads),
+ * QQD's pre-payment projects (client thread), nothing for Support. Rows with a status the
+ * portal does not show (drafts, unknown) are skipped.
+ */
+export function mapInboxProjects(items: NestInboxItem[], opts: { supervisorId?: string | null } = {}): Project[] {
+  const unread = inboxUnread(items);
+  const byId = new Map<string, Project>();
+  for (const it of items) {
+    if (!it?.projectId || byId.has(it.projectId)) continue;
+    let status: ProjectStatus;
+    try {
+      status = mapProjectStatus(it.status);
+    } catch {
+      continue;
+    }
+    const counts = unread.get(it.projectId) ?? { client: 0, internal: 0 };
+    const updated = it.updatedAt || new Date().toISOString();
+    const sameProject = items.filter((x) => x.projectId === it.projectId);
+    byId.set(
+      it.projectId,
+      blankProject(it.projectId, {
+        code: it.projectCode || it.projectId,
+        title: it.title || "Project",
+        category: normalizeCategorySlug(it.category),
+        status,
+        supervisor_id: opts.supervisorId ?? null,
+        created_at: updated,
+        updated_at: sameProject.map((x) => x.updatedAt).filter(Boolean).sort().at(-1) ?? updated,
+        unread_client: counts.client,
+        unread_internal: counts.internal,
+      }),
+    );
+  }
+  return [...byId.values()];
 }
 
 /** The newest `limit` messages only, for the held queue's context lines. */
@@ -431,7 +540,7 @@ export function mapRestHeldItem(item: NestHeldItem): HeldItem | null {
 }
 
 export async function fetchRestHeld(): Promise<HeldItem[]> {
-  const res = await call<NestHeldResponse>(GET("/api/portal/messages/held"), noopDemo);
+  const res = await call<NestHeldResponse>(GET(`/api/portal/messages/held?limit=${HISTORY_MAX_PAGE_SIZE}`), noopDemo);
   const baseItems: HeldItem[] = [];
   let skipped = 0;
   for (const raw of res.items ?? []) {
@@ -474,16 +583,59 @@ export async function moderateRestMessage(messageId: string, decision: "approve"
   );
 }
 
+/** `POST /portal/messages/moderate` result: one entry per id, in the order sent (CH-003). */
+interface NestBulkModerateResponse {
+  results?: Array<{ id: string; ok: boolean; error?: { status: number; message: string } }>;
+}
+
+/**
+ * CH-003 bulk route `{ action, ids }`, at most 50 ids per call. Each id is moderated and audited
+ * on its own and one failure never stops the rest, so the count is the ids the server accepted.
+ * Ids that are not UUIDs can never be held messages (ParseUUIDPipe) and are not sent.
+ */
 export async function moderateRestMessagesBulk(
   messageIds: string[],
   decision: "approve" | "remove",
 ): Promise<{ count: number }> {
-  const settled = await Promise.allSettled(messageIds.map((id) => moderateRestMessage(id, decision)));
-  const count = settled.filter((r) => r.status === "fulfilled").length;
-  if (count === 0 && messageIds.length > 0) {
+  const ids = [...new Set(messageIds)].filter((id) => UUID_RE.test(id));
+  if (!ids.length) {
+    if (messageIds.length) throw portalError("Could not update the selected messages. Try again.");
+    return { count: 0 };
+  }
+  let count = 0;
+  for (let i = 0; i < ids.length; i += BULK_MODERATE_MAX) {
+    const chunk = ids.slice(i, i + BULK_MODERATE_MAX);
+    try {
+      const res = await call<NestBulkModerateResponse>(POST("/api/portal/messages/moderate"), noopDemo, {
+        body: { action: decision, ids: chunk },
+      });
+      count += (res?.results ?? []).filter((r) => r && r.ok === true).length;
+    } catch (err) {
+      // An older backend without the bulk route: fall back to one call per message.
+      if (!isNotConnected(err)) {
+        if (count === 0 && i === 0) throw err;
+        continue;
+      }
+      const settled = await Promise.allSettled(chunk.map((id) => moderateRestMessage(id, decision)));
+      count += settled.filter((r) => r.status === "fulfilled").length;
+    }
+  }
+  if (count === 0) {
     throw portalError("Could not update the selected messages. Try again.");
   }
   return { count };
+}
+
+/**
+ * Notification deep links are written for each recipient's own app. Only links that exist in
+ * this portal are kept; anything else (for example a client-app route) opens nothing.
+ */
+export function portalNotificationHref(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const v = raw.trim();
+  if (v === "/moderation") return v;
+  const m = /^\/projects\/([A-Za-z0-9_-]{1,64})\/?$/.exec(v);
+  return m ? `/projects/${m[1]}` : null;
 }
 
 export async function fetchRestNotifications(): Promise<PortalNotification[]> {
@@ -492,7 +644,7 @@ export async function fetchRestNotifications(): Promise<PortalNotification[]> {
     id: n.id,
     title: n.title ?? "Notification",
     body: n.message ?? n.projectTitle ?? "",
-    href: n.actionRoute ?? null,
+    href: portalNotificationHref(n.actionRoute),
     tone: n.category === "approvals" || n.category === "payments" ? "warning" : "info",
     created_at: n.createdAt,
     read_at: n.isRead ? n.createdAt : null,

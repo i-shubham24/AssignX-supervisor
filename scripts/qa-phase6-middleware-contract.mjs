@@ -349,6 +349,21 @@ try {
   if (!calls.some((c) => c.url === "https://api.assignx.in/api/v1/notifications/read-all" && c.method === "PATCH")) {
     failures.push("markRestNotificationRead('all') must PATCH /notifications/read-all");
   }
+
+  // assignX-backend main: RefreshTokenDto requires refreshToken in the body (no cookie), so
+  // without a stored refresh token the portal must not send an empty refresh.
+  restWithVersionPrefix.setRestTokens(null, null);
+  const refreshesBefore = calls.filter((c) => c.url.endsWith("/auth/refresh")).length;
+  const noTokenRefresh = await restWithVersionPrefix.refreshRestSession();
+  if (noTokenRefresh || calls.filter((c) => c.url.endsWith("/auth/refresh")).length !== refreshesBefore) {
+    failures.push("refreshRestSession must return false without calling /auth/refresh when no refresh token is stored");
+  }
+  restWithVersionPrefix.setRestTokens("tok_3", "ref_3");
+  await restWithVersionPrefix.refreshRestSession();
+  const lastRefresh = calls.filter((c) => c.url.endsWith("/auth/refresh")).at(-1);
+  if (!lastRefresh || lastRefresh.body !== JSON.stringify({ refreshToken: "ref_3" })) {
+    failures.push("refreshRestSession must send exactly { refreshToken } (RefreshTokenDto)");
+  }
 } finally {
   if (origWindow === undefined) delete globalThis.window;
   else globalThis.window = origWindow;
@@ -404,6 +419,9 @@ expectIncludes("src/api/rest-adapter.ts", adapterSrc, "action: decision");
 expectIncludes("src/api/rest-adapter.ts", adapterSrc, "/internal-messages");
 expectIncludes("src/api/rest-adapter.ts", adapterSrc, "/chat/attachments");
 expectIncludes("src/api/rest-adapter.ts", adapterSrc, "/api/notifications");
+expectIncludes("src/api/rest-adapter.ts", adapterSrc, "/api/portal/messages/moderate");
+expectIncludes("src/api/rest-adapter.ts", adapterSrc, "/chat/read");
+expectIncludes("src/api/rest-adapter.ts", adapterSrc, "/api/chat/inbox");
 
 const sessionProviderSrc = readText("src/providers/SessionProvider.tsx");
 expectIncludes("src/providers/SessionProvider.tsx", sessionProviderSrc, "/api/portal/me");
@@ -429,6 +447,9 @@ expectIncludes("src/lib/realtime.ts", realtimeSrc, "chat:join");
 expectIncludes("src/lib/realtime.ts", realtimeSrc, "chat:leave");
 expectIncludes("src/lib/realtime.ts", realtimeSrc, "message:new");
 expectIncludes("src/lib/realtime.ts", realtimeSrc, "moderation:held");
+expectIncludes("src/lib/realtime.ts", realtimeSrc, "moderation:overdue");
+expectIncludes("src/lib/realtime.ts", realtimeSrc, "notification:new");
+expectIncludes("src/lib/realtime.ts", realtimeSrc, "chat:read");
 
 const envExampleSrc = readText(".env.example");
 expectIncludes(".env.example", envExampleSrc, "VITE_API_BASE_URL");

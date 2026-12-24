@@ -19,6 +19,7 @@ In demo mode the sign-in screen lets you pick a role, and buttons marked "Demo" 
 | `npm run check:security` | Blocks raw HTML, eval, auth in localStorage, string-built query filters, console.log |
 | `npm run check:dist` | Fails if source maps or key material are in the build |
 | `npm run audit` | Production dependency audit |
+| `npm run test:live` | Live API smoke against a running backend: `PORTAL_API_URL=http://localhost:3000/api/v1 PORTAL_LIVE_MATRIX_REQUIRED=1 PORTAL_FIXTURES=<backend>/prisma/seed-chat.out.json npm run test:live`. Read-only unless `PORTAL_LIVE_WRITE=1`. Skips when `PORTAL_API_URL` is unset |
 
 ## Layout
 
