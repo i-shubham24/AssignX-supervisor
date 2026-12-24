@@ -112,7 +112,7 @@ export function DueChart({ data, title = "Due in the next 12 hours" }: { data: B
         <p className="flex flex-1 items-center justify-center rounded-xl bg-surface-2 px-4 py-6 text-center text-[14px] text-ink-muted">Nothing due in this window.</p>
       ) : (
         <div className="w-full max-w-full min-w-0 overflow-x-auto pt-1">
-          <BarChart data={data} highlight={peak} height={total <= 3 ? 88 : 116} ariaLabel={`${title}: ${total} items`} className="w-full min-w-[300px]" />
+          <BarChart data={data} highlight={peak} height={total <= 3 ? 88 : 116} ariaLabel={`${title}: ${total} items`} className="w-full min-w-[360px]" />
         </div>
       )}
     </section>

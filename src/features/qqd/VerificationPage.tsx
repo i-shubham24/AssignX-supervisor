@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { BadgeCheck, Eye, FileText } from "lucide-react";
-import { useAction, useOperators, useVerification } from "@/api/hooks";
+import { useAction, useApplications, useOperators, useResumeReviews, useVerification } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { AttachmentPreviewDialog, type PreviewTarget } from "@/components/portal/AttachmentPreviewDialog";
@@ -13,6 +13,7 @@ import { Select } from "@/components/ui/select";
 import { formatRelative } from "@/lib/datetime";
 import type { VerificationCase } from "@/types/domain";
 import { ResumeReviews } from "./ResumeReviews";
+import { SupervisorChecksContent } from "./SupervisorChecksPage";
 
 const STAGE: Record<VerificationCase["stage"], { label: string; tone: React.ComponentProps<typeof Pill>["tone"] }> = {
   document_check: { label: "Document check", tone: "warning" },
@@ -29,20 +30,42 @@ const STAGE: Record<VerificationCase["stage"], { label: string; tone: React.Comp
  */
 export default function VerificationPage() {
   const { data, isLoading } = useVerification();
+  const resumes = useResumeReviews().data ?? [];
+  const apps = useApplications().data ?? [];
+  const [section, setSection] = useState<"doers" | "supervisors">("doers");
   const [stage, setStage] = useState<"open" | "all">("open");
+  const openDoers = (data ?? []).filter((v) => v.stage !== "verified" && v.stage !== "rejected").length + resumes.filter((r) => r.status === "pending").length;
+  const openSup = apps.filter((a) => a.status === "pending").length;
   const rows = (data ?? []).filter((v) => stage === "all" || v.stage === "document_check" || v.stage === "awaiting_supervisor" || v.stage === "supervisor_call");
+
   return (
     <>
-      <PageHeader title="Doer checks" sub="Doer documents, resumes and portfolio links to check." />
-      <Segmented className="mb-4" aria-label="Filter" value={stage} onChange={setStage} options={[{ value: "open", label: "Open", count: (data ?? []).filter((v) => v.stage !== "verified" && v.stage !== "rejected").length }, { value: "all", label: "All", count: (data ?? []).length }]} />
-      {isLoading ? (
-        <div className="skeleton h-56 rounded-2xl" />
-      ) : rows.length === 0 ? (
-        <Panel><EmptyState icon={<BadgeCheck />} title="Nothing to verify" /></Panel>
+      <PageHeader title="Verification" sub="Doer document checks, resumes, portfolio links, and supervisor approvals." />
+      <Segmented
+        className="mb-4"
+        aria-label="Verification area"
+        value={section}
+        onChange={setSection}
+        options={[
+          { value: "doers", label: "Doers & resumes", count: openDoers },
+          { value: "supervisors", label: "Supervisor verification", count: openSup },
+        ]}
+      />
+      {section === "supervisors" ? (
+        <SupervisorChecksContent />
       ) : (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{rows.map((v) => <VerificationCard key={v.id} v={v} />)}</div>
+        <>
+          <Segmented className="mb-4" aria-label="Filter" value={stage} onChange={setStage} options={[{ value: "open", label: "Open", count: (data ?? []).filter((v) => v.stage !== "verified" && v.stage !== "rejected").length }, { value: "all", label: "All", count: (data ?? []).length }]} />
+          {isLoading ? (
+            <div className="skeleton h-56 rounded-2xl" />
+          ) : rows.length === 0 ? (
+            <Panel><EmptyState icon={<BadgeCheck />} title="Nothing to verify" /></Panel>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">{rows.map((v) => <VerificationCard key={v.id} v={v} />)}</div>
+          )}
+          <ResumeReviews />
+        </>
       )}
-      <ResumeReviews />
     </>
   );
 }

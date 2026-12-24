@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Star, UserPlus } from "lucide-react";
-import { useAction, useDoers, useOperators } from "@/api/hooks";
+import { useAction, useDoers, useOperators, useWorkspaceLogins } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { PageHeader, Panel, Segmented } from "@/components/portal/kit";
@@ -11,6 +11,7 @@ import { Field, Input, Textarea } from "@/components/ui/field";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
 import { Select } from "@/components/ui/select";
 import { LoadMeter } from "@/features/overview/OverviewPage";
+import { WorkspaceLoginsContent } from "./LoginsPage";
 import { SEGMENTS } from "@/lib/config";
 import { formatDate, formatRelative } from "@/lib/datetime";
 import type { Operator } from "@/types/domain";
@@ -18,7 +19,7 @@ import type { Operator } from "@/types/domain";
 /** Doer and staff directory with QQD appointment and revocation (PRD 11.1 People). */
 export default function PeoplePage() {
   const me = useMe();
-  const [tab, setTab] = useState<"staff" | "doers">("staff");
+  const [tab, setTab] = useState<"staff" | "doers" | "logins">("staff");
   const [appointOpen, setAppointOpen] = useState(false);
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -29,6 +30,7 @@ export default function PeoplePage() {
 
   const operators = useOperators();
   const doers = useDoers();
+  const logins = useWorkspaceLogins();
 
   const appoint = useAction(
     () => api.appointOperator({ full_name: fullName, email, segment, reason: appointReason }, me.id),
@@ -70,7 +72,10 @@ export default function PeoplePage() {
           ) : null
         }
       />
-      <Segmented className="mb-4" aria-label="Directory" value={tab} onChange={setTab} options={[{ value: "staff", label: "Staff", count: operators.data?.length }, { value: "doers", label: "Doers", count: doers.data?.length }]} />
+      <Segmented className="mb-4" aria-label="Directory" value={tab} onChange={setTab} options={[{ value: "staff", label: "Staff", count: operators.data?.length }, { value: "doers", label: "Doers", count: doers.data?.length }, { value: "logins", label: "Workspace logins", count: logins.data?.length }]} />
+      {tab === "logins" ? (
+        <WorkspaceLoginsContent showAddAction />
+      ) : (
       <Panel padded={false}>
         {tab === "staff" ? (
           <QueueTable
@@ -123,6 +128,7 @@ export default function PeoplePage() {
           />
         )}
       </Panel>
+      )}
 
       <Dialog open={appointOpen} onOpenChange={setAppointOpen}>
         <DialogContent

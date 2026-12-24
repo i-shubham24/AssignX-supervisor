@@ -1,50 +1,111 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { MessageSquareWarning, Phone, RotateCcw, ShieldCheck, UserX } from "lucide-react";
+import { CheckCheck, Eye, MessageSquareWarning, Phone, RotateCcw, ShieldCheck, UserX } from "lucide-react";
 import { useAction, useEscalations, useLanguageFlags, useOperators, useProjects, useQuality, useRecheck } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, PageHeader, Panel, Segmented } from "@/components/portal/kit";
 import { Code, Pill } from "@/components/portal/pills";
 import { Button } from "@/components/ui/button";
-import { Field, Textarea } from "@/components/ui/field";
+import { Field, Input, Textarea } from "@/components/ui/field";
 import { Dialog, DialogContent } from "@/components/ui/overlay";
+import { ChangeSupervisorButton } from "@/features/projects/extras";
+import { BAD_WORDS } from "@/lib/bad-words";
 import { formatRelative } from "@/lib/datetime";
-import type { Escalation, Project, QualityPerson } from "@/types/domain";
+import type { Escalation, LanguageFlag, Project, QualityPerson } from "@/types/domain";
+
+type QualityTab = "escalations" | "recheck" | "language" | "people";
 
 /**
- * QQD quality oversight: doer reports from supervisors, projects the client sent back
- * twice or more, abusive words in chat, and the quality record of every supervisor and doer.
+ * QQD quality oversight: doer misconduct rings, projects sent back 2+ times,
+ * abusive words in chat, and conduct enforcement (rule breaks, suspend, kick out).
  */
 export default function QualityPage() {
+  const [tab, setTab] = useState<QualityTab>("escalations");
+  const escalations = useEscalations();
+  const recheck = useRecheck();
+  const flags = useLanguageFlags();
+  const quality = useQuality();
+
+  const openEsc = (escalations.data ?? []).filter((e) => e.status === "open");
+  const recheckCount = (recheck.data ?? []).length;
+  const unreviewedFlags = (flags.data ?? []).filter((f) => !f.reviewed_at).length;
+  const allPeople = [...(quality.data?.supervisors ?? []), ...(quality.data?.doers ?? [])];
+  const atRiskCount = allPeople.filter(isAtRisk).length;
+
   return (
     <>
-      <PageHeader title="Quality watch" sub="Doer reports, repeat rejections, abusive chat and the record of every supervisor and doer." />
-      <div className="space-y-5">
-        <EscalationsPanel />
-        <RecheckPanel />
-        <PeoplePanel />
-        <LanguagePanel />
-      </div>
+      <PageHeader
+        title="Quality watch"
+        sub="Monitor supervisor and doer conduct, handle repeat rejections, track abusive chat, and suspend or remove rule breakers."
+        actions={
+          openEsc.some((e) => e.call_requested) ? (
+            <Pill tone="danger">
+              <Phone className="h-3 w-3" /> Call requested
+            </Pill>
+          ) : null
+        }
+      />
+
+      <Segmented
+        className="mb-4"
+        aria-label="Quality tools"
+        value={tab}
+        onChange={setTab}
+        options={[
+          { value: "escalations", label: "Misconduct & rings", count: openEsc.length },
+          { value: "recheck", label: "2+ Rejections", count: recheckCount },
+          { value: "language", label: "Bad words", count: unreviewedFlags },
+          { value: "people", label: "Supervisors & doers", count: atRiskCount || undefined },
+        ]}
+      />
+
+      {tab === "escalations" ? <EscalationsPanel /> : null}
+      {tab === "recheck" ? <RecheckPanel /> : null}
+      {tab === "language" ? <LanguagePanel /> : null}
+      {tab === "people" ? <PeoplePanel /> : null}
     </>
   );
 }
 
-/* Doer reports -------------------------------------------------------- */
+const isAtRisk = (p: QualityPerson) => p.status !== "active" || p.strikes > 0 || (p.rejection_rate ?? 0) >= 25;
+
+/* Doer reports & urgent rings ----------------------------------------- */
 
 function EscalationsPanel() {
   const { data, error, isLoading, refetch } = useEscalations();
-  const open = (data ?? []).filter((e) => e.status === "open");
+  const open = useMemo(
+    () => [...(data ?? []).filter((e) => e.status === "open")].sort((a, b) => Number(b.call_requested) - Number(a.call_requested) || b.created_at.localeCompare(a.created_at)),
+    [data],
+  );
+  const closed = (data ?? []).filter((e) => e.status === "resolved");
+
   return (
-    <Panel title="Doer reports from supervisors" sub="Call the supervisor when they ask, then close the report.">
-      {error ? <ErrorState error={error} onRetry={() => void refetch()} /> : isLoading ? <div className="skeleton h-20 rounded-xl" /> : open.length === 0 ? (
-        <EmptyState icon={<Phone />} title="No open reports" className="py-6" />
-      ) : (
-        <ul className="divide-y divide-line-subtle">
-          {open.map((e) => <EscalationRow key={e.id} e={e} />)}
-        </ul>
-      )}
-    </Panel>
+    <div className="space-y-4">
+      <Panel title="Open doer reports from supervisors" sub="Urgent call requests sit first. Call the supervisor, then record what you did.">
+        {error ? <ErrorState error={error} onRetry={() => void refetch()} /> : isLoading ? <div className="skeleton h-20 rounded-xl" /> : open.length === 0 ? (
+          <EmptyState icon={<Phone />} title="No open misconduct reports" body="When a supervisor flags a doer or asks for a call, it rings here at once." className="py-6" />
+        ) : (
+          <ul className="divide-y divide-line-subtle">
+            {open.map((e) => <EscalationRow key={e.id} e={e} />)}
+          </ul>
+        )}
+      </Panel>
+      {closed.length ? (
+        <Panel title={`Closed reports (${closed.length})`} padded={false}>
+          <ul className="divide-y divide-line-subtle">
+            {closed.slice(0, 8).map((e) => (
+              <li key={e.id} className="flex flex-wrap items-center gap-2 px-4 py-2.5 text-[13px] text-ink-3 sm:px-5">
+                <Code>{e.project_code}</Code>
+                <span className="font-mono font-semibold text-ink-2">{e.doer_code}</span>
+                <span className="min-w-0 flex-1 truncate">{e.reason}</span>
+                <span>Closed {e.resolved_at ? formatRelative(e.resolved_at) : ""} by {e.resolved_by ?? "QQD"}</span>
+              </li>
+            ))}
+          </ul>
+        </Panel>
+      ) : null}
+    </div>
   );
 }
 
@@ -53,6 +114,7 @@ function EscalationRow({ e }: { e: Escalation }) {
   const [closing, setClosing] = useState(false);
   const [note, setNote] = useState("");
   const resolve = useAction(() => api.resolveEscalation(e.id, note, me.id), { success: "Report closed.", onSuccess: () => setClosing(false) });
+
   return (
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start">
       <div className="min-w-0 flex-1 text-[13px]">
@@ -70,6 +132,9 @@ function EscalationRow({ e }: { e: Escalation }) {
             <a href={`tel:${e.supervisor_phone}`}><Phone /> Call {e.supervisor_name.split(" ")[0]}</a>
           </Button>
         ) : null}
+        <Button asChild size="sm" variant="outline">
+          <Link to={`/projects/${e.project_id}`}>Open project</Link>
+        </Button>
         <Button size="sm" variant="ghost" onClick={() => setClosing(true)}>Close</Button>
       </div>
       {closing ? (
@@ -83,7 +148,7 @@ function EscalationRow({ e }: { e: Escalation }) {
               </>
             }
           >
-            <Field label="What was done">{({ id }) => <Textarea id={id} rows={3} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="For example: called Kabir, warned the doer" />}</Field>
+            <Field label="What was done">{({ id }) => <Textarea id={id} rows={3} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="For example: called Kabir, warned the doer and kept watch" />}</Field>
           </DialogContent>
         </Dialog>
       ) : null}
@@ -97,10 +162,11 @@ function RecheckPanel() {
   const { data, error, isLoading, refetch } = useRecheck();
   const operators = useOperators();
   const supName = (id: string | null) => operators.data?.find((o) => o.id === id)?.full_name ?? "No supervisor";
+
   return (
-    <Panel title="Sent back twice or more" sub="The client rejected these deliveries at least twice. Check the work and the team again.">
+    <Panel title="Sent back twice or more" sub="The client rejected these deliveries at least twice. Re-check the work, swap the supervisor or doer if needed, then mark checked.">
       {error ? <ErrorState error={error} onRetry={() => void refetch()} /> : isLoading ? <div className="skeleton h-20 rounded-xl" /> : !data?.length ? (
-        <EmptyState icon={<RotateCcw />} title="Nothing to re-check" className="py-6" />
+        <EmptyState icon={<RotateCcw />} title="Nothing waiting for re-check" body="Projects rejected 2 or more times by the client appear here for quality team sign-off." className="py-6" />
       ) : (
         <ul className="divide-y divide-line-subtle">
           {data.map((p) => <RecheckRow key={p.id} p={p} supervisor={supName(p.supervisor_id)} />)}
@@ -116,6 +182,7 @@ function RecheckRow({ p, supervisor }: { p: Project; supervisor: string }) {
   const [note, setNote] = useState("");
   const clear = useAction(() => api.clearRecheck(p.id, note, me.id), { success: "Marked as checked.", onSuccess: () => setOpen(false) });
   const doers = p.doers.filter((d) => d.status === "accepted" || d.status === "completed").map((d) => d.doer_code);
+
   return (
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center">
       <div className="min-w-0 flex-1 text-[13px]">
@@ -124,9 +191,18 @@ function RecheckRow({ p, supervisor }: { p: Project; supervisor: string }) {
           <Link to={`/projects/${p.id}`} className="min-w-0 truncate font-semibold hover:underline">{p.title}</Link>
           <Pill tone="danger">Rejected {p.client_rejection_count ?? p.revision_count} times</Pill>
         </div>
-        <p className="mt-1 text-ink-3">Supervisor {supervisor} · Doer {doers.length ? doers.join(", ") : "none"}{p.client_revision_reason ? ` · Last reason: ${p.client_revision_reason}` : ""}</p>
+        <p className="mt-1 text-ink-3">
+          Supervisor: <b className="text-ink-2">{supervisor}</b> · Doer: <b className="text-ink-2">{doers.length ? doers.join(", ") : "none"}</b>
+          {p.client_revision_reason ? ` · Last client note: ${p.client_revision_reason}` : ""}
+        </p>
       </div>
-      <Button size="sm" className="shrink-0" onClick={() => setOpen(true)}>Mark checked</Button>
+      <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+        <ChangeSupervisorButton p={p} />
+        <Button asChild size="sm" variant="outline">
+          <Link to={`/projects/${p.id}`}><Eye /> Review work</Link>
+        </Button>
+        <Button size="sm" variant="primary" onClick={() => setOpen(true)}>Mark checked</Button>
+      </div>
       {open ? (
         <Dialog open onOpenChange={setOpen}>
           <DialogContent
@@ -138,7 +214,7 @@ function RecheckRow({ p, supervisor }: { p: Project; supervisor: string }) {
               </>
             }
           >
-            <Field label="What you checked">{({ id }) => <Textarea id={id} rows={3} value={note} onChange={(ev) => setNote(ev.target.value)} />}</Field>
+            <Field label="What you checked">{({ id }) => <Textarea id={id} rows={3} value={note} onChange={(ev) => setNote(ev.target.value)} placeholder="For example: reviewed brief vs file, coached supervisor and kept doer on watch" />}</Field>
           </DialogContent>
         </Dialog>
       ) : null}
@@ -146,10 +222,87 @@ function RecheckRow({ p, supervisor }: { p: Project; supervisor: string }) {
   );
 }
 
-/* People ------------------------------------------------------------- */
+/* Abusive words in chat ----------------------------------------------- */
+
+function LanguagePanel() {
+  const { data, error, isLoading, refetch } = useLanguageFlags();
+  const projects = useProjects();
+  const [showWords, setShowWords] = useState(false);
+  const known = new Set((projects.data ?? []).map((p) => p.id));
+  const list = data ?? [];
+  const unreviewedCount = list.filter((f) => !f.reviewed_at).length;
+
+  return (
+    <div className="space-y-4">
+      <Panel
+        title="Abusive words in chat"
+        sub={`${unreviewedCount} unreviewed. Messages stay delivered so work keeps moving while QQD tracks conduct.`}
+        actions={
+          <Button size="xs" variant="outline" onClick={() => setShowWords((v) => !v)}>
+            {showWords ? "Hide word list" : `Tracked words (${BAD_WORDS.length})`}
+          </Button>
+        }
+      >
+        {showWords ? (
+          <div className="mb-4 rounded-xl border border-line-card bg-surface-2 p-3">
+            <div className="mb-1.5 text-[12px] font-semibold text-ink-3">Currently watched terms (matched as whole words)</div>
+            <div className="flex flex-wrap gap-1.5">
+              {BAD_WORDS.map((w) => (
+                <span key={w} className="rounded-md border border-line-card bg-surface px-2 py-0.5 font-mono text-[11.5px] text-ink-2">{w}</span>
+              ))}
+            </div>
+          </div>
+        ) : null}
+
+        {error ? <ErrorState error={error} onRetry={() => void refetch()} /> : isLoading ? <div className="skeleton h-20 rounded-xl" /> : !list.length ? (
+          <EmptyState icon={<MessageSquareWarning />} title="Nothing flagged" className="py-6" />
+        ) : (
+          <ul className="divide-y divide-line-subtle">
+            {list.map((f) => <LanguageFlagRow key={f.id} f={f} known={known.has(f.project_id)} />)}
+          </ul>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function LanguageFlagRow({ f, known }: { f: LanguageFlag; known: boolean }) {
+  const me = useMe();
+  const review = useAction(() => api.reviewLanguageFlag(f.id, me.id), { success: "Marked as reviewed." });
+
+  return (
+    <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-start">
+      <div className="min-w-0 flex-1 text-[13px]">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-bold">{f.sender_label}</span>
+          {known ? <Link to={`/projects/${f.project_id}`} className="hover:underline"><Code>{f.project_code}</Code></Link> : <Code>{f.project_code}</Code>}
+          <span className="text-ink-3">{f.channel === "client" ? "Client chat" : "Doer chat"} · {formatRelative(f.created_at)}</span>
+          <span className="font-mono text-danger-ink">{f.masked_words.join(", ")}</span>
+          {f.reviewed_at ? <Pill tone="success">Reviewed</Pill> : <Pill tone="warning">Needs review</Pill>}
+        </div>
+        <p className="mt-1 text-ink-muted">{f.masked_body}</p>
+        {f.reviewed_at ? <p className="mt-0.5 text-[12px] text-ink-3">Reviewed {formatRelative(f.reviewed_at)} by {f.reviewed_by ?? "QQD"}</p> : null}
+      </div>
+      {!f.reviewed_at ? (
+        <div className="flex shrink-0 flex-wrap gap-1.5">
+          {known ? (
+            <Button asChild size="xs" variant="outline">
+              <Link to={`/projects/${f.project_id}`}>Open chat</Link>
+            </Button>
+          ) : null}
+          <Button size="xs" variant="outline" loading={review.isPending} onClick={() => review.mutate(undefined)}>
+            <CheckCheck /> Mark reviewed
+          </Button>
+        </div>
+      ) : null}
+    </li>
+  );
+}
+
+/* Supervisors & doers (conduct / kick out) ----------------------------- */
 
 type PersonAction = "rule_break" | "suspended" | "removed" | "restored";
-const ACTION_LABEL: Record<PersonAction, string> = { rule_break: "Record rule break", suspended: "Suspend", removed: "Remove", restored: "Restore" };
+const ACTION_LABEL: Record<PersonAction, string> = { rule_break: "Record rule break", suspended: "Suspend", removed: "Kick out", restored: "Restore" };
 
 const DONE_TEXT: Record<PersonAction, (name: string) => string> = {
   rule_break: (n) => `Rule break recorded for ${n}.`,
@@ -160,16 +313,34 @@ const DONE_TEXT: Record<PersonAction, (name: string) => string> = {
 
 function PeoplePanel() {
   const [kind, setKind] = useState<"supervisor" | "doer">("supervisor");
+  const [filter, setFilter] = useState<"all" | "risk" | "out">("all");
+  const [q, setQ] = useState("");
   const { data, error, isLoading, refetch } = useQuality();
-  const rows = kind === "supervisor" ? data?.supervisors ?? [] : data?.doers ?? [];
+  const baseRows = kind === "supervisor" ? data?.supervisors ?? [] : data?.doers ?? [];
+  const query = q.trim().toLowerCase();
+  const rows = baseRows.filter((r) => {
+    if (filter === "risk" && !isAtRisk(r)) return false;
+    if (filter === "out" && r.status === "active") return false;
+    if (query && !r.name.toLowerCase().includes(query) && !(r.code ?? "").toLowerCase().includes(query)) return false;
+    return true;
+  });
+
   return (
     <Panel
       title="Supervisors and doers"
-      sub="Rating, how often the client sent work back, and rule breaks. Removed people cannot get projects."
-      actions={<Segmented aria-label="Who" value={kind} onChange={setKind} options={[{ value: "supervisor", label: "Supervisors" }, { value: "doer", label: "Doers" }]} />}
+      sub="Track ratings, client rejections, and rule breaks. Kick out or suspend anyone breaking rules."
+      actions={
+        <div className="flex flex-wrap items-center gap-2">
+          <Segmented aria-label="Who" value={kind} onChange={setKind} options={[{ value: "supervisor", label: "Supervisors", count: data?.supervisors.length }, { value: "doer", label: "Doers", count: data?.doers.length }]} />
+          <Segmented aria-label="Filter" value={filter} onChange={setFilter} options={[{ value: "all", label: "All" }, { value: "risk", label: "At risk", count: baseRows.filter(isAtRisk).length }, { value: "out", label: "Suspended/Out", count: baseRows.filter((r) => r.status !== "active").length }]} />
+        </div>
+      }
     >
+      <div className="mb-3 max-w-xs">
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`Search ${kind === "supervisor" ? "supervisor" : "doer"} by name or code`} aria-label="Search quality directory" />
+      </div>
       {error ? <ErrorState error={error} onRetry={() => void refetch()} /> : isLoading ? <div className="skeleton h-40 rounded-xl" /> : rows.length === 0 ? (
-        <EmptyState icon={<ShieldCheck />} title="No one yet" className="py-6" />
+        <EmptyState icon={<ShieldCheck />} title="No matching records" className="py-6" />
       ) : (
         <ul className="divide-y divide-line-subtle">
           {rows.map((r) => <PersonRow key={r.id} r={r} />)}
@@ -195,7 +366,8 @@ function PersonRow({ r }: { r: QualityPerson }) {
   );
   const removed = r.status === "removed";
   const actions: PersonAction[] = removed || r.status === "suspended" ? ["restored"] : ["rule_break", "suspended", "removed"];
-  const highReject = (r.rejection_rate ?? 0) >= 30;
+  const highReject = (r.rejection_rate ?? 0) >= 25;
+
   return (
     <li className="py-3">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -203,7 +375,7 @@ function PersonRow({ r }: { r: QualityPerson }) {
           <span className="flex flex-wrap items-center gap-2 text-[13.5px]">
             {r.code ? <span className="font-mono font-bold">{r.code}</span> : null}
             <span className="font-bold">{r.name}</span>
-            {r.status !== "active" ? <Pill tone={removed ? "danger" : "warning"}>{removed ? "Removed" : "Suspended"}</Pill> : null}
+            {r.status !== "active" ? <Pill tone={removed ? "danger" : "warning"}>{removed ? "Kicked out" : "Suspended"}</Pill> : null}
           </span>
           <span className="mt-1 grid grid-cols-2 gap-x-4 gap-y-0.5 text-[12.5px] text-ink-3 sm:flex sm:flex-wrap">
             <span>Rating <b className="text-ink-2">{r.rating?.toFixed(1) ?? "none"}</b></span>
@@ -233,7 +405,7 @@ function PersonRow({ r }: { r: QualityPerson }) {
             ) : <p className="text-ink-3">No reviews yet.</p>}
           </div>
           <div>
-            <div className="mb-1 font-semibold text-ink-2">Record</div>
+            <div className="mb-1 font-semibold text-ink-2">Conduct log</div>
             {r.conduct_log.length ? (
               <ul className="space-y-1.5">
                 {r.conduct_log.map((c) => (
@@ -273,34 +445,5 @@ function PersonRow({ r }: { r: QualityPerson }) {
         </Dialog>
       ) : null}
     </li>
-  );
-}
-
-/* Abusive words ------------------------------------------------------ */
-
-function LanguagePanel() {
-  const { data, error, isLoading, refetch } = useLanguageFlags();
-  const projects = useProjects();
-  const known = new Set((projects.data ?? []).map((p) => p.id));
-  return (
-    <Panel title="Abusive words in chat" sub="Messages are still sent. Words are masked here.">
-      {error ? <ErrorState error={error} onRetry={() => void refetch()} /> : isLoading ? <div className="skeleton h-20 rounded-xl" /> : !data?.length ? (
-        <EmptyState icon={<MessageSquareWarning />} title="Nothing flagged" className="py-6" />
-      ) : (
-        <ul className="divide-y divide-line-subtle">
-          {data.map((f) => (
-            <li key={f.id} className="py-2.5 text-[13px]">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold">{f.sender_label}</span>
-                {known.has(f.project_id) ? <Link to={`/projects/${f.project_id}`} className="hover:underline"><Code>{f.project_code}</Code></Link> : <Code>{f.project_code}</Code>}
-                <span className="text-ink-3">{f.channel === "client" ? "Client chat" : "Doer chat"} · {formatRelative(f.created_at)}</span>
-                <span className="font-mono text-danger-ink">{f.masked_words.join(", ")}</span>
-              </div>
-              <p className="mt-1 text-ink-muted">{f.masked_body}</p>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Panel>
   );
 }

@@ -2515,6 +2515,18 @@ export function readLanguageFlags(actorId: string): LanguageFlag[] {
   return clone(state.languageFlags);
 }
 
+/** QQD marks an abusive-word chat flag reviewed so it clears from the unreviewed alert count. */
+export function reviewLanguageFlag(id: string, actorId: string) {
+  const op = assertSegment(actorId, "qqd");
+  const flag = state.languageFlags.find((x) => x.id === id);
+  if (!flag) throw portalError("That chat flag was not found.");
+  if (flag.reviewed_at) return clone(flag);
+  flag.reviewed_at = nowIso();
+  flag.reviewed_by = op.full_name;
+  recordAudit(actorId, "language_flag_reviewed", "project", flag.project_id, null, `${flag.sender_label}: ${flag.masked_words.join(", ")}`);
+  return clone(flag);
+}
+
 /** Supervisors see modules for supervisors (or both) that are published, with their own completion. */
 export function readMyTraining(actorId: string) {
   const op = assertSegment(actorId, "supervisor");

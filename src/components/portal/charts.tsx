@@ -123,9 +123,9 @@ export function BarChart({ data, highlight, height = 180, className, unit = "", 
           );
         })}
       </div>
-      <div className="mt-2 flex gap-1.5">
+      <div className="mt-2 flex gap-1.5 px-1">
         {data.map((d, i) => (
-          <span key={d.label} className={cn("flex-1 text-center text-[12px] font-medium", active === i ? "text-ink" : "text-ink-3")}>
+          <span key={d.label} className={cn("flex-1 text-center text-[11px] font-medium sm:text-[12px]", active === i ? "text-ink" : "text-ink-3")}>
             {d.label}
           </span>
         ))}

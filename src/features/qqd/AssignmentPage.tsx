@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { Lock, Star, UserPlus } from "lucide-react";
 import { Link } from "react-router-dom";
-import { useAction, useOperators, useProjects } from "@/api/hooks";
+import { useAction, useOperators, useProjects, useQuality } from "@/api/hooks";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
 import { EmptyState, ErrorState, Money, PageHeader, Panel, SlaClock } from "@/components/portal/kit";
@@ -22,6 +22,11 @@ import type { Operator, Project } from "@/types/domain";
 export default function AssignmentPage() {
   const { data, isLoading, error, refetch } = useProjects();
   const operators = useOperators();
+  const quality = useQuality();
+  const qualityBySup = useMemo(
+    () => new Map((quality.data?.supervisors ?? []).map((q) => [q.id, q])),
+    [quality.data?.supervisors],
+  );
   const rows = useMemo(
     () => (data ?? []).filter(isAssignmentQueue).sort((a, b) => slaRank(readSla(a.paid_at, SLA.assignment.target, SLA.assignment.escalate)) - slaRank(readSla(b.paid_at, SLA.assignment.target, SLA.assignment.escalate))),
     [data],
@@ -40,7 +45,7 @@ export default function AssignmentPage() {
         <Panel><EmptyState icon={<UserPlus />} title="Nothing to assign" body="Paid projects show up here." /></Panel>
       ) : (
         <div className="space-y-4">
-          {rows.map((p) => <AssignCard key={p.id} p={p} supervisors={supervisors} />)}
+          {rows.map((p) => <AssignCard key={p.id} p={p} supervisors={supervisors} rejectRates={qualityBySup} />)}
         </div>
       )}
       {waiting.length ? (
@@ -61,7 +66,7 @@ export default function AssignmentPage() {
   );
 }
 
-function AssignCard({ p, supervisors }: { p: Project; supervisors: Operator[] }) {
+function AssignCard({ p, supervisors, rejectRates }: { p: Project; supervisors: Operator[]; rejectRates: Map<string, { rejection_rate: number | null }> }) {
   const me = useMe();
   const ranked = [...supervisors].sort((a, b) => Number(b.categories.includes(p.category)) - Number(a.categories.includes(p.category)) || Number(b.on_duty) - Number(a.on_duty) || a.active_project_count - b.active_project_count);
   const [pick, setPick] = useState<string | null>(ranked.find((s) => s.on_duty && s.status !== "suspended" && s.categories.includes(p.category))?.id ?? null);
@@ -85,6 +90,7 @@ function AssignCard({ p, supervisors }: { p: Project; supervisors: Operator[] })
             const near = s.active_project_count > SUPERVISOR_CAPACITY_WARN;
             const selected = pick === s.id;
             const suspended = s.status === "suspended";
+            const rejRate = rejectRates.get(s.id)?.rejection_rate ?? null;
             return (
               <li key={s.id}>
                 <button
@@ -103,10 +109,11 @@ function AssignCard({ p, supervisors }: { p: Project; supervisors: Operator[] })
                   <span className="flex items-center gap-2">
                     <span className={cn("h-2 w-2 rounded-full", s.on_duty ? "bg-success-dot" : "bg-neutral-dot")} role="img" aria-label={s.on_duty ? "On duty" : "Off duty"} />
                     <span className="truncate text-[13.5px] font-bold">{s.full_name}</span>
-                    <span className="ml-auto flex items-center gap-0.5 text-[13px] font-semibold"><Star className="h-3 w-3 fill-warning-dot text-warning-dot" aria-hidden="true" />{s.average_rating?.toFixed(1)}</span>
+                    <span className="ml-auto flex items-center gap-0.5 text-[13px] font-semibold"><Star className="h-3 w-3 fill-warning-dot text-warning-dot" aria-hidden="true" />{s.average_rating?.toFixed(1) ?? "New"}</span>
                   </span>
                   <span className="mt-1.5 flex flex-wrap gap-1">{s.categories.map((c) => <CategoryBadge key={c} category={c} short className={c === p.category ? "ring-1 ring-primary/40" : undefined} />)}</span>
                   <span className="mt-2"><LoadMeter value={s.active_project_count} /></span>
+                  {rejRate !== null ? <span className={cn("mt-1 text-[12.5px]", rejRate >= 25 ? "font-semibold text-danger-ink" : "text-ink-3")}>Client sent back: {rejRate}%</span> : null}
                   {near ? <span className="mt-1 text-[12.5px] font-semibold text-warning-ink">Near capacity</span> : null}
                   {!fits ? <span className="mt-1 text-[12.5px] text-ink-3">Outside their categories</span> : null}
                   {s.strike_count ? <span className="mt-1 text-[12.5px] font-semibold text-warning-ink">{s.strike_count} rule break{s.strike_count === 1 ? "" : "s"}</span> : null}

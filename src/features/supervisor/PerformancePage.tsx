@@ -8,6 +8,7 @@ import { KpiStrip } from "@/features/overview/widgets";
 import { CATEGORIES, FLAG_REASON } from "@/lib/config";
 import { Code, Pill } from "@/components/portal/pills";
 import { formatRelative } from "@/lib/datetime";
+import { MyTrainingContent } from "./MyTrainingPage";
 
 /**
  * Ratings, delivery record and flag history (PRD 11.2 My performance). The monthly
@@ -70,6 +71,13 @@ export default function PerformancePage() {
           </ul>
         )}
       </Panel>
+      <section className="mt-6">
+        <div className="mb-3">
+          <h2 className="text-[17px] font-semibold tracking-[-0.02em]">Training from quality team</h2>
+          <p className="text-[13px] text-ink-3">Modules assigned to you by QQD.</p>
+        </div>
+        <MyTrainingContent />
+      </section>
     </>
   );
 }

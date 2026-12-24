@@ -21,21 +21,25 @@ type MyModule = TrainingModule & { assigned_to_me: boolean; done_by_me: boolean 
 
 /** Supervisors read and finish the trainings QQD made for them. */
 export default function MyTrainingPage() {
-  const { data, error, isLoading, refetch } = useMyTraining();
-  const rows = [...(data ?? [])].sort((a, b) => Number(a.done_by_me) - Number(b.done_by_me) || Number(b.assigned_to_me) - Number(a.assigned_to_me));
   return (
     <>
       <PageHeader title="My training" sub="Trainings from the quality team. Assigned ones come first." />
-      {error ? (
-        <Panel><ErrorState error={error} onRetry={() => void refetch()} /></Panel>
-      ) : isLoading ? (
-        <div className="skeleton h-56 rounded-2xl" />
-      ) : rows.length === 0 ? (
-        <Panel><EmptyState icon={<BookOpen />} title="No trainings yet" body="New trainings show up here." /></Panel>
-      ) : (
-        <div className="space-y-3">{rows.map((m) => <ModuleCard key={m.id} m={m} />)}</div>
-      )}
+      <MyTrainingContent />
     </>
+  );
+}
+
+export function MyTrainingContent() {
+  const { data, error, isLoading, refetch } = useMyTraining();
+  const rows = [...(data ?? [])].sort((a, b) => Number(a.done_by_me) - Number(b.done_by_me) || Number(b.assigned_to_me) - Number(a.assigned_to_me));
+  return error ? (
+    <Panel><ErrorState error={error} onRetry={() => void refetch()} /></Panel>
+  ) : isLoading ? (
+    <div className="skeleton h-56 rounded-2xl" />
+  ) : rows.length === 0 ? (
+    <Panel><EmptyState icon={<BookOpen />} title="No trainings yet" body="New trainings show up here." /></Panel>
+  ) : (
+    <div className="space-y-3">{rows.map((m) => <ModuleCard key={m.id} m={m} />)}</div>
   );
 }
 

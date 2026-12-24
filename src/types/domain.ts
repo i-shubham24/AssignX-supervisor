@@ -817,6 +817,8 @@ export interface LanguageFlag {
   /** The message with the flagged words masked. */
   masked_body: string;
   created_at: string;
+  reviewed_at?: string | null;
+  reviewed_by?: string | null;
 }
 
 /** One row on the QQD quality page. */

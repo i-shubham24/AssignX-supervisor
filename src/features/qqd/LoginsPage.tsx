@@ -15,12 +15,7 @@ import { formatRelative } from "@/lib/datetime";
  */
 export default function LoginsPage() {
   const me = useMe();
-  const { data, isLoading, error, refetch } = useWorkspaceLogins();
-  const rows = data ?? [];
-  const used = rows.filter((r) => r.in_use).length;
   const add = useAction(() => api.addWorkspaceLogins(10, me.id), { success: "Added 10 logins." });
-  const nearlyFull = rows.length > 0 && used / rows.length > 0.8;
-
   return (
     <>
       <PageHeader
@@ -32,7 +27,31 @@ export default function LoginsPage() {
           </Button>
         }
       />
-      <Panel className="mb-4">
+      <WorkspaceLoginsContent />
+    </>
+  );
+}
+
+export function WorkspaceLoginsContent({ showAddAction = false }: { showAddAction?: boolean }) {
+  const me = useMe();
+  const { data, isLoading, error, refetch } = useWorkspaceLogins();
+  const rows = data ?? [];
+  const used = rows.filter((r) => r.in_use).length;
+  const add = useAction(() => api.addWorkspaceLogins(10, me.id), { success: "Added 10 logins." });
+  const nearlyFull = rows.length > 0 && used / rows.length > 0.8;
+
+  return (
+    <>
+      <Panel
+        className="mb-4"
+        actions={
+          showAddAction ? (
+            <Button size="sm" variant="primary" loading={add.isPending} onClick={() => add.mutate(undefined)}>
+              <Plus /> Add 10 logins
+            </Button>
+          ) : undefined
+        }
+      >
         <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
           <span>
             <b className="tabular">{used}</b> of <b className="tabular">{rows.length}</b> in use

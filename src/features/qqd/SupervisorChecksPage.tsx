@@ -13,13 +13,21 @@ import type { SupervisorApplication } from "@/types/domain";
 
 /** QQD verifies every supervisor account directly, with no delegation (FR-SV-014). */
 export default function SupervisorChecksPage() {
+  return (
+    <>
+      <PageHeader title="Supervisor checks" sub="New supervisors can't sign in until you approve them." />
+      <SupervisorChecksContent />
+    </>
+  );
+}
+
+export function SupervisorChecksContent() {
   const { data, isLoading } = useApplications();
   const [view, setView] = useState<"pending" | "decided">("pending");
   const all = data ?? [];
   const rows = all.filter((a) => (view === "pending" ? a.status === "pending" : a.status !== "pending"));
   return (
     <>
-      <PageHeader title="Supervisor checks" sub="New supervisors can't sign in until you approve them." />
       <Segmented
         className="mb-4"
         aria-label="Filter"

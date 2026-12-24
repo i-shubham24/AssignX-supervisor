@@ -496,6 +496,7 @@ export const fetchEscalations = (actor: string) => (live() ? unplanned("fetchEsc
 export const resolveEscalation = (id: string, note: string, actor: string) =>
   live() ? unplanned("resolveEscalation") : demoCall((db) => db.resolveEscalation(id, note, actor));
 export const fetchLanguageFlags = (actor: string) => (live() ? unplanned("fetchLanguageFlags") : demoCall((db) => db.readLanguageFlags(actor), 120));
+export const reviewLanguageFlag = (id: string, actor: string) => (live() ? unplanned("reviewLanguageFlag") : demoCall((db) => db.reviewLanguageFlag(id, actor)));
 export const fetchMyTraining = (actor: string) => (live() ? unplanned("fetchMyTraining") : demoCall((db) => db.readMyTraining(actor), 120));
 export const completeSupervisorTraining = (moduleId: string, actor: string) =>
   live() ? unplanned("completeSupervisorTraining") : demoCall((db) => db.completeSupervisorTraining(moduleId, actor));

@@ -61,8 +61,8 @@ export function PortalShell() {
 
       <Dialog.Root open={drawer} onOpenChange={setDrawer}>
         <Dialog.Portal>
-          <Dialog.Overlay className="fixed inset-0 z-50 bg-ink/40 backdrop-blur-[2px] lg:hidden" />
-          <Dialog.Content className="fixed inset-y-0 left-0 z-50 flex w-[284px] max-w-[85vw] outline-none data-[state=open]:animate-[slide-in_260ms_var(--ease-spring)] lg:hidden" aria-label="Main menu">
+          <Dialog.Overlay className="fixed inset-0 z-[110] bg-ink/40 backdrop-blur-[2px] lg:hidden" />
+          <Dialog.Content className="fixed inset-y-0 left-0 z-[110] flex w-[284px] max-w-[85vw] outline-none data-[state=open]:animate-[slide-in_260ms_var(--ease-spring)] lg:hidden" aria-label="Main menu">
             <Dialog.Title className="sr-only">Menu</Dialog.Title>
             <Dialog.Description className="sr-only">Portal navigation</Dialog.Description>
             <Sidebar inDrawer onClose={() => setDrawer(false)} />
@@ -143,8 +143,7 @@ function Sidebar({ inDrawer = false, onClose }: { inDrawer?: boolean; onClose?: 
                 AssignX<span className="text-primary">.</span>
               </div>
               <div className="text-[12.5px] text-ink-3">
-                {SEGMENTS[me.segment].label}
-                {me.is_lead ? " lead" : ""}
+                {`${SEGMENTS[me.segment].label}${me.is_lead ? " lead" : ""}`}
               </div>
             </div>
           ) : (
@@ -275,6 +274,10 @@ function TopBar({ onMenu }: { onMenu: () => void }) {
         </span>
       </button>
       <div className="ml-auto flex shrink-0 items-center gap-2">
+        <span className="hidden h-10 items-center gap-2 rounded-full border border-line-card bg-surface px-3 text-[12.5px] font-semibold text-ink-2 shadow-soft-sm md:inline-flex">
+          <span className={cn("h-2 w-2 rounded-full", me.segment === "qqd" ? "bg-success-dot" : me.segment === "support" ? "bg-warning-dot" : "bg-primary")} aria-hidden="true" />
+          {SEGMENTS[me.segment].label}
+        </span>
         <label className="flex h-10 items-center gap-2 rounded-full border border-line-card bg-surface px-2 text-[13px] font-semibold text-ink-2 shadow-soft-sm sm:pl-3">
           <span className="hidden sm:inline">On duty</span>
           <Switch.Root defaultChecked={me.on_duty} onCheckedChange={(v) => duty.mutate(v)} className="relative h-5 w-9 rounded-full bg-muted transition-colors data-[state=checked]:bg-success-dot" aria-label="On duty">

@@ -97,6 +97,17 @@ expectThrows(() => db.read.payoutAttention("op-devika"), "Support blocked from r
 expectThrows(() => db.read.refunds("op-devika"), "Support blocked from reading the refund queue", "Your role can't do that.");
 expectThrows(() => db.read.verification("op-devika"), "Support blocked from reading verification cases", "Your role can't do that.");
 assert(db.read.ledger("op-meera").length > 0, "QQD can read the ledger");
+expectThrows(() => db.readLanguageFlags("op-kabir"), "Supervisor blocked from reading language flags", "Your role can't do that.");
+expectThrows(() => db.readLanguageFlags("op-devika"), "Support blocked from reading language flags", "Your role can't do that.");
+{
+  const lf = db.readLanguageFlags("op-meera")[0];
+  assert(Boolean(lf), "Seed has at least one language flag for QQD review");
+  if (lf) {
+    expectThrows(() => db.reviewLanguageFlag(lf.id, "op-kabir"), "Supervisor blocked from reviewing language flags", "Your role can't do that.");
+    const reviewed = db.reviewLanguageFlag(lf.id, "op-meera");
+    assert(Boolean(reviewed.reviewed_at), "QQD can mark a language flag as reviewed");
+  }
+}
 assert(
   db.read.refunds("op-kabir").every((r) => db.read.projects("op-kabir").some((p) => p.id === r.project.id)),
   "A supervisor only sees refunds on their own projects",

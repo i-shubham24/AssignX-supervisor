@@ -110,6 +110,7 @@ export const UNPLANNED = {
   fetchEscalations: "ASK-QA-003-escalation",
   resolveEscalation: "ASK-QA-003-escalation",
   fetchLanguageFlags: "ASK-QA-004-language",
+  reviewLanguageFlag: "ASK-QA-004-language",
   fetchMyTraining: "ASK-QA-005-supervisor-training",
   completeSupervisorTraining: "ASK-QA-005-supervisor-training",
   assignSupervisorTraining: "ASK-QA-005-supervisor-training",

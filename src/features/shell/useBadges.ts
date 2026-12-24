@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { EMPTY, useApplications, useDisbursements, useEscalations, useHeld, useRecheck, useProjects, useRefunds, useResumeReviews, useTickets, useVerification } from "@/api/hooks";
+import { EMPTY, useApplications, useDisbursements, useEscalations, useHeld, useLanguageFlags, useRecheck, useProjects, useRefunds, useResumeReviews, useTickets, useVerification } from "@/api/hooks";
 import { useMe } from "@/providers/session";
 import type { BadgeKey } from "@/routes/nav";
 import { SLA, TICKET_STATUS } from "@/lib/config";
@@ -26,6 +26,7 @@ export function useBadges(): Partial<Record<BadgeKey, Badge>> {
   const applications = useApplications({ enabled: seg === "qqd" }).data ?? EMPTY;
   const escalations = useEscalations({ enabled: seg === "qqd" }).data ?? EMPTY;
   const recheck = useRecheck({ enabled: seg === "qqd" }).data ?? EMPTY;
+  const languageFlags = useLanguageFlags({ enabled: seg === "qqd" }).data ?? EMPTY;
   const resumes = useResumeReviews({ enabled: seg === "qqd" }).data ?? EMPTY;
   // Re-evaluate on a clock so "late" turns red as time passes, not only on refetch.
   const now = useNow(30_000);
@@ -42,13 +43,14 @@ export function useBadges(): Partial<Record<BadgeKey, Badge>> {
     const qc = mine.filter(isQc);
     const heldScoped = me.segment === "supervisor" ? held.filter((h) => mine.some((p) => p.id === h.project.id)) : held;
     const openTickets = tickets.filter((t) => TICKET_STATUS[t.status].open);
+    const unreviewedFlags = languageFlags.filter((f) => !f.reviewed_at);
 
     return {
       quotes: { count: quotes.length, urgent: quotes.some((p) => breached(p.created_at, SLA.quote.target, SLA.quote.escalate)) },
       assignment: { count: assignment.length, urgent: assignment.some((p) => breached(p.paid_at, SLA.assignment.target, SLA.assignment.escalate)) },
       disbursement: { count: disbursements.filter((d) => d.lines.some((l) => l.status !== "paid" && l.status !== "withheld")).length, urgent: disbursements.some((d) => d.lines.some((l) => l.status === "failed")) },
       refunds: { count: refunds.filter((r) => r.status === "awaiting_execution").length, urgent: false },
-      verification: { count: verification.filter((v) => v.stage === "document_check" || v.stage === "awaiting_supervisor").length + resumes.filter((r) => r.status === "pending").length, urgent: false },
+      verification: { count: verification.filter((v) => v.stage === "document_check" || v.stage === "awaiting_supervisor").length + resumes.filter((r) => r.status === "pending").length + applications.filter((a) => a.status === "pending").length, urgent: false },
       active: { count: mine.filter(isActive).length, urgent: mine.some((p) => p.flag_count > 0 && !p.flags.every((f) => f.resolved_at)) },
       sourcing: { count: sourcing.length, urgent: sourcing.some((p) => breached(p.supervisor_assigned_at, SLA.sourcing.target, SLA.sourcing.escalate)) },
       qc: { count: qc.length, urgent: qc.some((p) => breached(p.progress_updated_at, SLA.qc.target, SLA.qc.escalate)) },
@@ -56,8 +58,8 @@ export function useBadges(): Partial<Record<BadgeKey, Badge>> {
       onboarding: { count: verification.filter((v) => v.stage === "supervisor_call" && v.assigned_supervisor_id === me.id).length, urgent: false },
       applications: { count: applications.filter((a) => a.status === "pending").length, urgent: false },
       stalled: { count: projects.filter((p) => stalledReason(p, now)).length, urgent: projects.some((p) => (stalledReason(p, now)?.lateBy ?? 0) > 30 * 60_000) },
-      quality: { count: escalations.filter((e) => e.status === "open").length + recheck.length, urgent: escalations.some((e) => e.status === "open" && e.call_requested) },
+      quality: { count: escalations.filter((e) => e.status === "open").length + recheck.length + unreviewedFlags.length, urgent: escalations.some((e) => e.status === "open" && e.call_requested) || recheck.length > 0 },
       tickets: { count: openTickets.length, urgent: openTickets.some((t) => t.priority === "critical" && !t.first_response_at) },
     };
-  }, [projects, held, tickets, verification, refunds, disbursements, applications, escalations, recheck, resumes, me.id, me.segment, now]);
+  }, [projects, held, tickets, verification, refunds, disbursements, applications, escalations, recheck, languageFlags, resumes, me.id, me.segment, now]);
 }

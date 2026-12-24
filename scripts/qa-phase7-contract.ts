@@ -330,6 +330,7 @@ async function main() {
       ["fetchEscalations", () => api.fetchEscalations("op")],
       ["resolveEscalation", () => api.resolveEscalation("es-1", "Called", "op")],
       ["fetchLanguageFlags", () => api.fetchLanguageFlags("op")],
+      ["reviewLanguageFlag", () => api.reviewLanguageFlag("lf-1", "op")],
       ["fetchMyTraining", () => api.fetchMyTraining("op")],
       ["completeSupervisorTraining", () => api.completeSupervisorTraining("tm-3", "op")],
       ["assignSupervisorTraining", () => api.assignSupervisorTraining("tm-3", ["op-1"], "op")],

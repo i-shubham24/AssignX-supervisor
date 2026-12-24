@@ -22,7 +22,7 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
-import { useAction, useHeld, useMessagePages, useOperators, useProject, useRefunds } from "@/api/hooks";
+import { useAction, useEscalations, useHeld, useLanguageFlags, useMessagePages, useOperators, useProject, useRefunds } from "@/api/hooks";
 import { flattenMessagePages } from "@/api/message-pages";
 import * as api from "@/api/portal";
 import { useMe } from "@/providers/session";
@@ -112,6 +112,8 @@ export default function ProjectWorkspace() {
         }
       />
 
+      {!p.chat_only ? <ProjectPipelineBar p={p} /> : null}
+
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,0.92fr)_minmax(0,1.08fr)]">
         {p.chat_only ? (
           <div className="min-w-0 space-y-4">
@@ -120,6 +122,7 @@ export default function ProjectWorkspace() {
         ) : (
         <div className="min-w-0 space-y-4">
           <RevisionBanner p={p} />
+          {me.segment === "qqd" ? <QqdControlPanel p={p} /> : null}
           <NextStep p={p} canAct={canAct} />
           <LiabilityPanel p={p} canAct={isAssignedSupervisor} />
           <TeamPanel p={p} canAct={canAct} />
@@ -165,6 +168,95 @@ function ChatOnlyPanel({ p }: { p: Project }) {
       ) : (
         <p className="text-[13px] text-ink-muted">No experts are working on this project yet.</p>
       )}
+    </Panel>
+  );
+}
+
+function ProjectPipelineBar({ p }: { p: Project }) {
+  const step =
+    p.status === "cancelled"
+      ? -1
+      : p.status === "awaiting_quote"
+        ? 0
+        : p.status === "awaiting_payment"
+          ? 1
+          : p.status === "in_progress" && !p.supervisor_id
+            ? 2
+            : p.status === "in_progress"
+              ? 3
+              : p.status === "in_review" || p.status === "delivered"
+                ? 4
+                : 5;
+  const labels = ["1. Client brief", "2. Quote & cuts", "3. Paid: allot supervisor", "4. Link & doer work", "5. QC & delivery", "6. Approved & payout"];
+  return (
+    <ol className="mb-4 grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-6" aria-label="Project workflow">
+      {labels.map((label, i) => {
+        const done = step > i;
+        const current = step === i;
+        return (
+          <li
+            key={label}
+            className={cn(
+              "rounded-xl border px-3 py-2 text-[12px] font-semibold",
+              current ? "border-primary/40 bg-primary-light text-primary-ink" : done ? "border-line-card bg-surface-2 text-ink-3" : "border-line-card bg-surface text-ink-muted",
+            )}
+          >
+            {label}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function QqdControlPanel({ p }: { p: Project }) {
+  const escalations = useEscalations().data ?? [];
+  const flags = useLanguageFlags().data ?? [];
+  const openEsc = escalations.filter((e) => e.project_id === p.id && e.status === "open");
+  const badWords = flags.filter((f) => f.project_id === p.id && !f.reviewed_at);
+  const rejCount = p.client_rejection_count ?? p.revision_count;
+  const split = p.quote_amount_inr !== null ? revenueSplit(p.quote_amount_inr) : null;
+  const linkSet = p.doers.some((d) => isActiveDoer(d) && Boolean(d.working_link));
+
+  return (
+    <Panel
+      tone={openEsc.some((e) => e.call_requested) || rejCount >= 2 ? "danger" : "client"}
+      title="QQD oversight & cuts"
+      sub="Quality, workspace link, client rejections, and 33/33/34 cut control."
+      actions={
+        <div className="flex flex-wrap gap-1.5">
+          {p.paid_at ? <ChangeSupervisorButton p={p} /> : null}
+          <Button asChild size="xs" variant="outline">
+            <Link to="/quality">Quality watch</Link>
+          </Button>
+          {p.status === "completed" || p.payout_released_at ? (
+            <Button asChild size="xs" variant="outline">
+              <Link to="/disbursement">Payouts</Link>
+            </Button>
+          ) : null}
+        </div>
+      }
+    >
+      <div className="grid grid-cols-2 gap-2.5 text-[12.5px] sm:grid-cols-4">
+        <div className="rounded-xl border border-line-card bg-surface-2 p-2.5">
+          <div className="text-ink-3">Supervisor cut (33%)</div>
+          <div className="mt-0.5 font-mono font-semibold text-ink">{split ? formatInr(split.supervisor) : "Not quoted"}</div>
+        </div>
+        <div className="rounded-xl border border-line-card bg-surface-2 p-2.5">
+          <div className="text-ink-3">Doer pool (33%)</div>
+          <div className="mt-0.5 font-mono font-semibold text-ink">{split ? formatInr(split.doer) : "Not quoted"}</div>
+        </div>
+        <div className="rounded-xl border border-line-card bg-surface-2 p-2.5">
+          <div className="text-ink-3">Workspace link</div>
+          <div className={cn("mt-0.5 font-semibold", linkSet ? "text-success-ink" : "text-warning-ink")}>{linkSet ? "Recorded" : "Not set yet"}</div>
+        </div>
+        <div className="rounded-xl border border-line-card bg-surface-2 p-2.5">
+          <div className="text-ink-3">Rejections / alerts</div>
+          <div className={cn("mt-0.5 font-semibold", rejCount >= 2 || openEsc.length || badWords.length ? "text-danger-ink" : "text-ink")}>
+            {rejCount} rejected · {openEsc.length + badWords.length} alerts
+          </div>
+        </div>
+      </div>
     </Panel>
   );
 }
