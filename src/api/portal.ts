@@ -20,6 +20,9 @@ import type {
   Channel,
   DoerConductEntry,
   DoerLevel,
+  HeldItem,
+  HeldStats,
+  Inbox,
   PayoutAttention,
   Project,
   ProjectDoer,
@@ -66,7 +69,7 @@ export const fetchProjects = async (actor: string, segment?: Segment | null): Pr
   // in for the queues (as chat-only projects) until PRT-001 is connected.
   const [settled, inbox] = await Promise.all([
     Promise.allSettled(queues.map((q) => sendTicket(c.queueRequest(q)))),
-    restAdapter.fetchRestInbox().then(
+    restAdapter.fetchRestInboxItems().then(
       (items) => ({ ok: true as const, items }),
       (error: unknown) => ({ ok: false as const, error }),
     ),
@@ -96,6 +99,50 @@ export const fetchProject = (id: string, actor: string) =>
 export const fetchMessagePage = (projectId: string, channel: Channel, before: string | null = null, limit = CHAT_PAGE_SIZE) =>
   live() ? restAdapter.fetchRestMessagePage(projectId, channel, before, limit, { markRead: true }) : demoCall((db) => db.read.messagePage(projectId, channel, before, limit), 140);
 export const fetchHeld = () => (live() ? restAdapter.fetchRestHeld() : demoCall((db) => db.read.held()));
+
+/** Threads with unread counts. Demo: the seeded per-project counts. */
+export const fetchInbox = (actor: string): Promise<Inbox> =>
+  live()
+    ? restAdapter.fetchRestInbox()
+    : demoCall((db) => {
+        const items = db.read.projects(actor).flatMap((p) =>
+          (["client", "internal"] as const).map((channel) => ({
+            projectId: p.id,
+            projectCode: p.code,
+            title: p.title,
+            channel,
+            unreadCount: channel === "client" ? p.unread_client : p.unread_internal,
+            lastPreview: null,
+            lastAt: null,
+            lastSender: null,
+          })),
+        );
+        return { items, totalUnread: items.reduce((n, i) => n + i.unreadCount, 0) };
+      });
+
+/** Marks a thread read on the server. The demo keeps no read markers. */
+export const markThreadRead = (projectId: string, channel: Channel, lastReadMessageId: string) =>
+  live() ? restAdapter.markRestThreadRead(projectId, channel, lastReadMessageId) : Promise.resolve();
+
+/** Held-queue counts: the server's in live mode, worked out from the demo queue otherwise. */
+export const fetchHeldStats = (): Promise<HeldStats> =>
+  live() ? restAdapter.fetchRestHeldStats() : demoCall((db) => heldStatsFrom(db.read.held()));
+
+/** Stats for a held list, by the 15 minute moderation SLA. */
+export function heldStatsFrom(items: ReadonlyArray<Pick<HeldItem, "message">>, now = Date.now()): HeldStats {
+  const ages = items.map((h) => Math.max(0, Math.floor((now - Date.parse(h.message.created_at)) / 1000)));
+  const byReason = { contact_details: 0, identity_reveal: 0, screening_unavailable: 0 };
+  for (const h of items) {
+    const r = h.message.held_reason;
+    if (r && r in byReason) byReason[r as keyof typeof byReason] += 1;
+  }
+  return {
+    count: items.length,
+    oldestAgeSeconds: ages.length ? Math.max(...ages) : null,
+    overdueCount: ages.filter((a) => a >= 15 * 60).length,
+    byReason,
+  };
+}
 export const fetchDoers = async () =>
   live() ? c.mapRows(c.itemsOf(await sendTicket(c.doersRequest())), c.mapDoerRow) : demoCall((db) => db.read.doers());
 export const fetchDoer = async (id: string) => {
@@ -342,14 +389,23 @@ export const postSnapshot = (projectId: string, fileOrName: File | string, note:
   live()
     ? sendTicket(c.snapshotRequest(projectId, typeof fileOrName === "string" ? null : fileOrName, note))
     : demoCall((db) => db.postSnapshot(projectId, typeof fileOrName === "string" ? fileOrName : fileOrName.name, note, actor), 500);
-export const sendMessage = (projectId: string, channel: Channel, bodyText: string, actor: string, attachments: Array<string | File> = []) =>
+export const sendMessage = (
+  projectId: string,
+  channel: Channel,
+  bodyText: string,
+  actor: string,
+  attachments: Array<string | File> = [],
+  clientMessageId?: string,
+) =>
   live()
-    ? restAdapter.sendRestMessage(projectId, channel, bodyText, attachments)
+    ? restAdapter.sendRestMessage(projectId, channel, bodyText, attachments, clientMessageId)
     : demoCall((db) => db.sendMessage(projectId, channel, bodyText, actor, attachments.map((a) => (typeof a === "string" ? a : a.name))), 160);
 export const moderateMessage = (messageId: string, decision: "approve" | "remove", actor: string) =>
   live() ? restAdapter.moderateRestMessage(messageId, decision) : demoCall((db) => db.moderate(messageId, decision, actor));
 export const moderateMessagesBulk = (messageIds: string[], decision: "approve" | "remove", actor: string) =>
-  live() ? restAdapter.moderateRestMessagesBulk(messageIds, decision) : demoCall((db) => db.moderateBulk(messageIds, decision, actor));
+  live()
+    ? restAdapter.moderateRestMessagesBulk(messageIds, decision)
+    : demoCall((db) => ({ count: db.moderateBulk(messageIds, decision, actor).count, failed: [] as Array<{ id: string; message: string }> }));
 /** PRT-008 PUT. Custom checks for "Something else" need POST …/qc/items, which has no body yet. */
 export const saveQc = (projectId: string, qc: Omit<QcRecord, "completed_at">, actor: string) => {
   if (!live()) return demoCall((db) => db.saveQc(projectId, qc, actor), 120);

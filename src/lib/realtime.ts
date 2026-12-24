@@ -14,13 +14,15 @@ import { markRemovedInPages, upsertMessageInPages, type MessagePages } from "@/a
  * - Connects to `${env.socketOrigin}/chat` with JWT auth `{ token }` and credentials.
  * - Joins per-project staff rooms with `chat:join` `{ projectId }` and leaves with `chat:leave`.
  * - Listens to `message:new`, `message:updated`, `message:removed`, `moderation:held`,
- *   `moderation:resolved`, `moderation:overdue`, `project:updated`, `notification:new` and
- *   `chat:read`, plus forward-compatible `queue:changed`.
+ *   `moderation:resolved`, `moderation:overdue`, `project:updated`, `chat:access-revoked`,
+ *   `chat:read` and `notification:new` (contract: assignX-backend docs/chat-api-contract.md).
+ * - `queue:changed` is not emitted by the backend yet; the listener stays for when it is.
  */
 
 interface ChatEventPayload {
   id?: string;
   projectId?: string;
+  messageId?: string;
   channel?: "client" | "internal";
   queue?: string;
 }
@@ -76,8 +78,66 @@ function invalidateChatEvent(qc: QueryClient, payload: ChatEventPayload | undefi
   void qc.invalidateQueries({ queryKey: ["portal", "projects"] });
 }
 
+interface JoinAck {
+  ok: boolean;
+  error?: { status?: number };
+}
+
+/** The part of a Socket.IO client a join needs. */
+export interface JoinSocket {
+  connected: boolean;
+  timeout(ms: number): { emit(event: string, payload: unknown, ack: (err: Error | null, res?: JoinAck) => void): unknown };
+}
+
+/**
+ * Joins a project's rooms and checks the ack. A 401 (the handshake is still being
+ * authenticated), a 429 or no answer is retried with backoff (300 ms, doubling, 5 tries)
+ * while the room is still wanted; a 403 or 404 is final.
+ */
+export function joinWithRetry(
+  socket: JoinSocket,
+  projectId: string,
+  stillWanted: () => boolean,
+  schedule: (fn: () => void, ms: number) => void = (fn, ms) => void setTimeout(fn, ms),
+  attempt = 0,
+): void {
+  if (!socket.connected || !stillWanted()) return;
+  socket.timeout(5000).emit("chat:join", { projectId }, (err, ack) => {
+    if (!stillWanted() || !socket.connected) return;
+    const status = err ? 0 : ack?.ok ? 200 : (ack?.error?.status ?? 0);
+    if (status === 200) return;
+    if ((status === 401 || status === 429 || status === 0) && attempt < 5) {
+      schedule(() => joinWithRetry(socket, projectId, stillWanted, schedule, attempt + 1), 300 * 2 ** attempt);
+    }
+  });
+}
+
+/** Query keys to refresh for an account or project event that carries no message. */
+export function keysForEvent(event: string, payload: ChatEventPayload | undefined): ReadonlyArray<readonly unknown[]> {
+  const projectId = payload?.projectId ?? payload?.id;
+  switch (event) {
+    case "project:updated":
+    case "chat:access-revoked":
+      return projectId
+        ? [["portal", "projects"], ["portal", "project", projectId], ["portal", "history", projectId], ["portal", "chat-meta", projectId], ["portal", "inbox"]]
+        : [["portal", "projects"], ["portal", "inbox"]];
+    case "moderation:overdue":
+      return [["portal", "held"], ["portal", "notifications"]];
+    case "notification:new":
+      return [["portal", "notifications"], ["portal", "inbox"]];
+    case "chat:read":
+      return [["portal", "inbox"]];
+    default:
+      return [];
+  }
+}
+
+function joinProject(socket: JoinSocket, projectId: string): void {
+  joinWithRetry(socket, projectId, () => (joinedProjects.get(projectId) ?? 0) > 0 && (sharedSocket as unknown) === socket);
+}
+
 /** The socket surface the listeners need; a test can pass a stand-in. */
-type SocketLike = Pick<Socket, "on" | "emit" | "connect">;
+type SocketLike = Pick<Socket, "on" | "emit" | "connect"> & Partial<JoinSocket>;
 
 /**
  * Wires the gateway's events to the query cache. Exported for the contract test, which drives
@@ -99,10 +159,21 @@ export function attachSocketListeners(socket: SocketLike, client: () => QueryCli
       });
   });
 
+  // After a drop, rejoin and refetch the open threads so messages sent meanwhile show.
+  let connectedBefore = false;
   socket.on("connect", () => {
+    const qc = client();
     for (const [projectId, count] of joinedProjects.entries()) {
-      if (count > 0) socket.emit("chat:join", { projectId });
+      if (count <= 0) continue;
+      if (typeof socket.timeout === "function" && socket.connected !== undefined) {
+        joinProject(socket as JoinSocket, projectId);
+      }
+      if (connectedBefore && qc) {
+        void qc.invalidateQueries({ queryKey: ["portal", "messages", projectId] });
+      }
     }
+    if (connectedBefore && qc) void qc.invalidateQueries({ queryKey: ["portal", "inbox"] });
+    connectedBefore = true;
   });
 
   for (const event of ["message:new", "message:updated", "message:removed"] as const) {
@@ -136,37 +207,16 @@ export function attachSocketListeners(socket: SocketLike, client: () => QueryCli
     void qc.invalidateQueries({ queryKey: ["portal", "activity"] });
   });
 
-  socket.on("project:updated", (payload: ChatEventPayload) => {
-    const qc = client();
-    if (!qc) return;
-    void qc.invalidateQueries({ queryKey: ["portal", "projects"] });
-    // chat-lifecycle.service sends `{ projectId, projectCode, status, readOnly }`.
-    const id = payload?.projectId ?? payload?.id;
-    if (id) {
-      void qc.invalidateQueries({ queryKey: ["portal", "project", id] });
-      void qc.invalidateQueries({ queryKey: ["portal", "history", id] });
-    }
-  });
-
-  // CH-010: a chat notification was created or its count changed for this user.
-  socket.on("notification:new", () => {
-    const qc = client();
-    if (qc) void qc.invalidateQueries({ queryKey: ["portal", "notifications"] });
-  });
-
-  // CH-003: held messages passed the 15- or 30-minute SLA (an alert notification comes with it).
-  socket.on("moderation:overdue", () => {
-    const qc = client();
-    if (!qc) return;
-    void qc.invalidateQueries({ queryKey: ["portal", "held"] });
-    void qc.invalidateQueries({ queryKey: ["portal", "notifications"] });
-  });
-
-  // CH-004: this user's unread count changed on another device or tab.
-  socket.on("chat:read", () => {
-    const qc = client();
-    if (qc) void qc.invalidateQueries({ queryKey: ["portal", "projects"] });
-  });
+  for (const event of ["project:updated", "chat:access-revoked", "moderation:overdue", "notification:new", "chat:read"] as const) {
+    socket.on(event, (payload: ChatEventPayload) => {
+      const qc = client();
+      if (!qc) return;
+      for (const queryKey of keysForEvent(event, payload)) void qc.invalidateQueries({ queryKey });
+      if (event === "chat:read") {
+        void qc.invalidateQueries({ queryKey: ["portal", "projects"] });
+      }
+    });
+  }
 }
 
 function retainSocket(qc: QueryClient): () => void {
@@ -186,7 +236,8 @@ function retainSocket(qc: QueryClient): () => void {
       auth: (cb) => cb({ token: getRestAccessToken() ?? "" }),
       withCredentials: true,
       transports: ["websocket", "polling"],
-      reconnectionAttempts: 5,
+      // Keep trying after a network drop; back off to at most 10 s between tries.
+      reconnectionDelayMax: 10_000,
     });
     attachSocketListeners(sharedSocket);
   }
@@ -222,7 +273,7 @@ export function useThreadRealtime(projectId: string | null) {
     const prevCount = joinedProjects.get(projectId) ?? 0;
     joinedProjects.set(projectId, prevCount + 1);
     if (prevCount === 0 && sharedSocket?.connected) {
-      sharedSocket.emit("chat:join", { projectId });
+      joinProject(sharedSocket, projectId);
     }
 
     return () => {

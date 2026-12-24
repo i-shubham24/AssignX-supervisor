@@ -16,6 +16,7 @@ import type {
   Project,
   ProjectStatus,
   Segment,
+  ServerBlockReason,
   Ticket,
   TicketCategory,
   TicketPriority,
@@ -384,16 +385,44 @@ export function hasOpenProjectTicket(
   );
 }
 
+/** The existing posting copy, chosen by the backend's reason. */
+export function serverBlockCopy(reason: ServerBlockReason | null, channel: Channel, segment: Operator["segment"]): string {
+  switch (reason) {
+    case "read_only":
+      return "This thread is read-only now.";
+    case "read_only_role":
+      if (segment === "qqd") return "QQD can read this chat but not post.";
+      if (segment === "support") return "Support can read this chat but not post.";
+      return "You can read this chat but not post.";
+    case "coordinator_handed_over":
+      return "The supervisor is the coordinator now. Message them instead.";
+    case "not_coordinator_yet":
+      return "QQD coordinates this chat until payment. You can post once the project starts.";
+    case "not_started":
+      return "This chat opens once the work starts.";
+    case "no_open_ticket":
+      return "Support can post in the client chat only during an open ticket.";
+    default:
+      return channel === "client" ? "You cannot post in the client chat." : "You cannot post in the internal chat.";
+  }
+}
+
 /**
  * Single source of truth for whether a staff operator may post in a project channel.
- * External flags (like server `canSend`) may only tighten this decision, never loosen it.
+ * Live: the server's canSend and blockedReason decide. Demo: the local rules below.
  */
 export function chatPostBlockReason(
-  project: Pick<Project, "id" | "code" | "status" | "supervisor_id" | "chat_can_send">,
+  project: Pick<Project, "id" | "code" | "status" | "supervisor_id" | "chat_can_send" | "chat_blocked_reason">,
   channel: Channel,
   actor: Pick<Operator, "id" | "segment">,
   tickets: ReadonlyArray<Pick<Ticket, "project_id" | "project_code" | "status">>,
 ): string | null {
+  // Live: a server refusal wins, and its reason picks the copy. A server "yes" can still be
+  // tightened by the local PRD rules below (defense in depth), but never loosened.
+  const live = Boolean(project.chat_can_send);
+  if (project.chat_can_send && !project.chat_can_send[channel]) {
+    return serverBlockCopy(project.chat_blocked_reason?.[channel] ?? null, channel, actor.segment);
+  }
   if (project.status === "completed" || project.status === "cancelled") {
     return "This thread is read-only now.";
   }
@@ -410,7 +439,8 @@ export function chatPostBlockReason(
       return "Support can post in the client chat only during an open ticket.";
     }
   }
-  if (actor.segment === "supervisor" && project.supervisor_id !== actor.id) {
+  // Live chat data does not carry the supervisor's id; the server enforces ownership there.
+  if (actor.segment === "supervisor" && !(live && project.supervisor_id === null) && project.supervisor_id !== actor.id) {
     return "Only the assigned supervisor can post.";
   }
   if (project.chat_can_send?.[channel] === false) {

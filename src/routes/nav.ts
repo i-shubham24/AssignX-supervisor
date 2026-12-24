@@ -10,6 +10,7 @@ import {
   Landmark,
   LayoutDashboard,
   LifeBuoy,
+  MessagesSquare,
   ReceiptText,
   Scale,
   ShieldAlert,
@@ -37,6 +38,7 @@ export type BadgeKey =
   | "sourcing"
   | "qc"
   | "moderation"
+  | "chats"
   | "onboarding"
   | "tickets"
   | "stalled"
@@ -56,6 +58,7 @@ export const NAV: Record<Segment, NavItem[]> = {
     { to: "/", label: "Dashboard", icon: LayoutDashboard },
     { to: "/quotes", label: "Quote queue", icon: FileText, badge: "quotes", group: "Work" },
     { to: "/assignment", label: "Assignment", icon: UserPlus, badge: "assignment", group: "Work" },
+    { to: "/chats", label: "Chats", icon: MessagesSquare, badge: "chats", group: "Work" },
     { to: "/quality", label: "Quality watch", icon: ShieldCheck, badge: "quality", group: "Work" },
     { to: "/moderation", label: "Messages on hold", icon: ShieldAlert, badge: "moderation", group: "Work" },
     { to: "/projects", label: "All projects", icon: Search, group: "Work" },
@@ -72,6 +75,7 @@ export const NAV: Record<Segment, NavItem[]> = {
     { to: "/active", label: "Active projects", icon: FolderKanban, badge: "active", group: "Work" },
     { to: "/sourcing", label: "Sourcing", icon: Users, badge: "sourcing", group: "Work" },
     { to: "/qc", label: "QC queue", icon: ClipboardCheck, badge: "qc", group: "Work" },
+    { to: "/chats", label: "Chats", icon: MessagesSquare, badge: "chats", group: "Work" },
     { to: "/moderation", label: "Messages on hold", icon: ShieldAlert, badge: "moderation", group: "Work" },
     { to: "/doers", label: "Doer directory", icon: UsersRound, group: "Doers" },
     { to: "/onboarding", label: "Onboarding", icon: BadgeCheck, badge: "onboarding", group: "Doers" },
@@ -80,6 +84,7 @@ export const NAV: Record<Segment, NavItem[]> = {
   support: [
     { to: "/", label: "Dashboard", icon: LayoutDashboard },
     { to: "/tickets", label: "Tickets", icon: LifeBuoy, badge: "tickets", group: "Work" },
+    { to: "/chats", label: "Chats", icon: MessagesSquare, badge: "chats", group: "Work" },
     { to: "/moderation", label: "Messages on hold", icon: ShieldAlert, badge: "moderation", group: "Work" },
     { to: "/projects", label: "All projects", icon: Inbox, group: "Work" },
   ],

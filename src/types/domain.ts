@@ -281,7 +281,18 @@ export interface Project {
   chat_only?: boolean;
   /** What the backend says this person may post, per channel (from the same chat endpoint). */
   chat_can_send?: { client: boolean; internal: boolean };
+  /** Why posting is off, per channel, as the backend says (null when it is allowed). */
+  chat_blocked_reason?: { client: ServerBlockReason | null; internal: ServerBlockReason | null };
 }
+
+/** The backend's reasons a person may not post in a channel (chat.types.ts BlockedReason). */
+export type ServerBlockReason =
+  | "read_only"
+  | "read_only_role"
+  | "not_coordinator_yet"
+  | "coordinator_handed_over"
+  | "not_started"
+  | "no_open_ticket";
 
 export interface ChangeRequest {
   id: string;
@@ -354,6 +365,26 @@ export interface Message {
   moderated_at: string | null;
   created_at: string;
   attachments: Attachment[];
+  /** True on the viewer's own messages (live only; the server says so). */
+  is_own?: boolean;
+}
+
+/** One row of `GET /chat/inbox`: a thread the viewer can read, with its unread count. */
+export interface InboxEntry {
+  projectId: string;
+  projectCode: string;
+  title: string | null;
+  channel: Channel;
+  unreadCount: number;
+  lastPreview: string | null;
+  lastAt: string | null;
+  /** Who sent the last message, as the viewer sees them ("You", "Chat Client", "D-1001"). */
+  lastSender: string | null;
+}
+
+export interface Inbox {
+  items: InboxEntry[];
+  totalUnread: number;
 }
 
 /**
@@ -376,6 +407,23 @@ export interface HeldItem {
   project: Pick<Project, "id" | "code" | "title" | "category"> & { status?: ProjectStatus | null };
   /** The five messages before it, for context. */
   context: Message[];
+  /** Minutes held, by the server's clock (live only). */
+  waiting_minutes?: number;
+}
+
+/** `GET /portal/messages/held/stats`: the moderation queue at a glance. */
+export interface HeldStats {
+  count: number;
+  oldestAgeSeconds: number | null;
+  /** Held past the 15 minute SLA. */
+  overdueCount: number;
+  byReason: { contact_details: number; identity_reveal: number; screening_unavailable: number };
+}
+
+/** One row of a bulk moderation: ok, or why that message failed. */
+export interface BulkModerationResult {
+  count: number;
+  failed: Array<{ id: string; message: string }>;
 }
 
 /* ------------------------------------------------------------------ */

@@ -29,6 +29,7 @@ const DoerProfilePage = lazyWithRetry(() => import("@/features/supervisor/DoerPr
 const OnboardingPage = lazyWithRetry(() => import("@/features/supervisor/OnboardingPage"));
 const PerformancePage = lazyWithRetry(() => import("@/features/supervisor/PerformancePage"));
 const ModerationPage = lazyWithRetry(() => import("@/features/moderation/ModerationPage"));
+const ChatsPage = lazyWithRetry(() => import("@/features/chats/ChatsPage"));
 const ProjectWorkspace = lazyWithRetry(() => import("@/features/projects/ProjectWorkspace"));
 const AllProjectsPage = lazyWithRetry(() => import("@/features/projects/AllProjectsPage"));
 const TicketsPage = lazyWithRetry(() => import("@/features/support/TicketsPage"));
@@ -49,6 +50,8 @@ export const router = createBrowserRouter([
           // Scoped server-side: a supervisor only ever receives their own projects.
           { path: "projects/:id", element: <ProjectWorkspace /> },
           { path: "moderation", element: <ModerationPage /> },
+          // Every role: the server scopes the inbox to what this person may read.
+          { path: "chats", element: <ChatsPage /> },
           { path: "settings", element: <SettingsPage /> },
           {
             element: <RequireSegment allow={["qqd"]} />,
